@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    ignore:
+      # TypeScript 7 (native compiler) removed moduleResolution=node10 and baseUrl and breaks
+      # typescript-eslint 7.x. Revisit when the lint toolchain supports it. Minor and patch still flow.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /docker
     schedule: { interval: weekly }
