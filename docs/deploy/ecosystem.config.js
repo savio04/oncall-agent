@@ -3,8 +3,9 @@
 //   pm2 start docs/deploy/ecosystem.config.js && pm2 save && pm2 startup
 //   DATA_DIR="$PWD/data" node dist/main/pair.js      # prints the pairing code (once, before the first /start)
 //
-// Each app gets ONLY the variables it needs (the same separation as scripts/run-local.sh and docker-compose.yaml),
-// read from the .env that install.sh wrote. Caveat: pm2 also passes along the environment of the shell that started
+// Default: ONE app (about 95 MB) running dist/main/all.js, which holds every role in one process.
+// ONCALL_SEPARATE=1 pm2 start docs/deploy/ecosystem.config.js  ->  three apps (about 250 MB), each with ONLY the
+// variables it needs (the same separation as docker-compose.yaml), read from the .env that install.sh wrote. Caveat: pm2 also passes along the environment of the shell that started
 // the pm2 daemon, so start it from a shell that does not export secrets (systemd units give a clean environment).
 const fs = require("node:fs")
 const path = require("node:path")
@@ -34,13 +35,27 @@ const app = (name, script, env) => ({
   name,
   script,
   cwd: root,
+  node_args: "--max-semi-space-size=1", // small young generation: about 10 MB less per process
   env,
   autorestart: true,
   max_restarts: 10,
 })
 
-module.exports = {
-  apps: [
+const single = [
+  app(
+    "oncall-agent",
+    "dist/main/all.js",
+    pick(Object.keys(file).filter((name) => !name.endsWith("_HOST_DIR")), {
+      DATA_DIR: dataDir,
+      WORKER_DATA_DIR: workerData,
+      WORKSPACES_DIR: workspaces,
+      REPO_PATH: file.REPO_HOST_PATH,
+      LOGS_DIR: file.LOGS_HOST_DIR, // the folder whose *.log files become log sources
+    }),
+  ),
+]
+
+const separate = [
     app(
       "oncall-logs-mcp",
       "dist/main/logs-mcp.js",
@@ -94,5 +109,6 @@ module.exports = {
         },
       ),
     ),
-  ],
-}
+]
+
+module.exports = { apps: process.env.ONCALL_SEPARATE ? separate : single }

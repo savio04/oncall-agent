@@ -207,14 +207,16 @@ Requisitos: Node 26 (`nvm use 26`), pnpm, curl e as mesmas credenciais de cima (
 
 ```bash
 ./install.sh --no-docker
-./scripts/run-local.sh      # instala dependências se faltar, compila, sobe logs-mcp, worker e bot e mostra /start <código>
+./scripts/run-local.sh      # instala dependências se faltar, compila, mostra /start <código> e sobe tudo
+./scripts/run-local.sh --separate   # três processos em vez de um (veja "Memória")
 ```
 
-O `run-local.sh` compila, sobe os três processos (cada um só com as variáveis de que precisa), mostra o comando de pareamento (`/start <código>`) e encerra tudo no Ctrl+C. O estado vai para `./data` (o histórico das sessões do worker, em `./data/worker`, configurável com `WORKER_DATA_DIR`). Como o código de pareamento só existe com os processos no ar, ele é mostrado pelo `run-local.sh`, não pelo instalador.
+O `run-local.sh` compila, mostra o comando de pareamento (`/start <código>`) e sobe o oncall-agent em **um único processo** (~95 MB), com o worker e o leitor de logs escutando só em `127.0.0.1`. Com `--separate`, sobe os três processos (logs-mcp, worker e bot), cada um só com as variáveis de que precisa (~250 MB). Ctrl+C encerra tudo. O estado vai para `./data` (o histórico das sessões do worker, em `./data/worker`, configurável com `WORKER_DATA_DIR`). Como o código de pareamento só existe com os processos no ar, ele é mostrado pelo `run-local.sh`, não pelo instalador.
 
-**2. Mantendo no ar.** Os processos do `run-local.sh` morrem quando o terminal fecha. Para deixá-los rodando, use um destes exemplos (depois de `pnpm install && pnpm build`), ambos com a mesma separação de variáveis do `run-local.sh` e do `docker-compose.yaml`:
-- **pm2:** [`docs/deploy/ecosystem.config.js`](docs/deploy/ecosystem.config.js) lê o `.env` e dá a cada app só o que ele usa: `pm2 start docs/deploy/ecosystem.config.js && pm2 save && pm2 startup`. Atenção: o pm2 repassa o ambiente do shell que o iniciou; suba-o de um shell sem segredos exportados.
-- **systemd:** [`oncall-agent-logs-mcp.service`](docs/deploy/oncall-agent-logs-mcp.service), [`oncall-agent-worker.service`](docs/deploy/oncall-agent-worker.service) e [`oncall-agent-bot.service`](docs/deploy/oncall-agent-bot.service): ajuste os caminhos/usuário, coloque os segredos de cada serviço em `/etc/oncall-agent/{worker,bot}.env` (`chmod 600`) e rode `systemctl enable --now`. O ambiente de cada unidade é limpo, então só vale o que está nela.
+**2. Mantendo no ar.** Os processos do `run-local.sh` morrem quando o terminal fecha. Para deixá-los rodando, use um destes exemplos (depois de `pnpm install && pnpm build`). Por padrão, um único processo; para a separação de variáveis por serviço do `docker-compose.yaml`, use a variante de três processos:
+- **pm2:** [`docs/deploy/ecosystem.config.js`](docs/deploy/ecosystem.config.js) lê o `.env` e sobe um app (`pm2 start docs/deploy/ecosystem.config.js && pm2 save && pm2 startup`); com `ONCALL_SEPARATE=1` sobe três apps, cada um só com o que usa. Atenção: o pm2 repassa o ambiente do shell que o iniciou; suba-o de um shell sem segredos exportados.
+- **systemd, um processo:** [`oncall-agent.service`](docs/deploy/oncall-agent.service) (`/etc/oncall-agent/env`, `chmod 600`).
+- **systemd, três processos:** [`oncall-agent-logs-mcp.service`](docs/deploy/oncall-agent-logs-mcp.service), [`oncall-agent-worker.service`](docs/deploy/oncall-agent-worker.service) e [`oncall-agent-bot.service`](docs/deploy/oncall-agent-bot.service): ajuste os caminhos/usuário, coloque os segredos de cada serviço em `/etc/oncall-agent/{worker,bot}.env` (`chmod 600`) e rode `systemctl enable --now`. O ambiente de cada unidade é limpo, então só vale o que está nela.
 - O código de pareamento (uma vez, antes do primeiro `/start`): `DATA_DIR=$PWD/data node dist/main/pair.js`.
 
 **3. O que se perde sem Docker:**
@@ -223,9 +225,13 @@ O `run-local.sh` compila, sobe os três processos (cada um só com as variáveis
 |---|---|---|
 | Isolamento worker/bot | Containers e redes separados | Mesmo usuário e mesmo SO: um processo comprometido enxerga os arquivos e o ambiente dos outros |
 | Repositório somente leitura | Montado `:ro` | Acesso de escrita do seu usuário; a regra "só escreve no clone" é só do código do agente |
-| Separação de rede | O `logs-mcp` não tem internet; nada publica porta no host | Sem isolamento de rede: os três ouvem em `127.0.0.1` (`8080` e `8081`) e saem para a internet |
+| Separação de rede | O `logs-mcp` não tem internet; nada publica porta no host | Sem isolamento de rede: o worker e o leitor de logs ouvem só em `127.0.0.1` (`8080` e `8081`), mas o processo sai para a internet |
 | Usuário sem privilégios / `cap_drop` | Usuário não-root, capacidades removidas, raiz somente leitura | Roda com o seu usuário e todas as suas permissões |
-| Segredos por processo | Cada serviço recebe só as suas variáveis | Igual no `run-local.sh`/systemd; no pm2 depende do shell que o iniciou |
+| Segredos por processo | Cada serviço recebe só as suas variáveis | No processo único, a chave do LLM e o token do GitHub ficam juntos; com `--separate`/systemd de três unidades, cada um recebe só os seus (no pm2 depende do shell que o iniciou) |
+
+### Memória
+
+Medido em repouso, Node 26: **Docker** ~80-90 MB por serviço (~260 MB nos três, com limite de memória no compose); **sem Docker, processo único** ~95 MB; sem Docker com `--separate` ~250 MB. Cada processo Node paga ~40 MB só de base, por isso o processo único é o modo enxuto. O Docker e o `run-local.sh` usam `--max-semi-space-size=1`, que poupa ~10 MB por processo. Os logs lidos são limitados a 1 MB por arquivo (a ponta final), então pastas grandes não aumentam a memória. Picos durante uma triagem ou `/corrigir` não foram medidos.
 
 ## Operação
 

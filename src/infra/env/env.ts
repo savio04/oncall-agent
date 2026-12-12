@@ -65,6 +65,8 @@ const schema = z.object({
     empty,
     z.string().default("http://logs-mcp:8081/mcp"),
   ),
+  // Interface the worker and logs-mcp HTTP servers listen on (all-in-one mode uses loopback).
+  BIND_HOST: z.preprocess(empty, z.string().default("0.0.0.0")),
   LOGS_MCP_PORT: positiveNumber(8081),
   WORKER_PORT: positiveNumber(8080),
   // Folder whose *.log files are exposed as sources (container path), e.g. pm2's logs.

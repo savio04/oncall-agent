@@ -6,6 +6,8 @@ import { createLogsServer } from "@/infra/logs/mcp-server"
 
 registerLogs()
 
-createLogsServer().listen(config.LOGS_MCP_PORT, "0.0.0.0", () =>
-  logger.info(`logs-mcp listening on port ${config.LOGS_MCP_PORT}`),
+createLogsServer().listen(config.LOGS_MCP_PORT, config.BIND_HOST, () =>
+  logger.info(
+    `logs-mcp listening on ${config.BIND_HOST}:${config.LOGS_MCP_PORT}`,
+  ),
 )

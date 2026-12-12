@@ -16,6 +16,7 @@ interface Service {
   networks?: string[]
   volumes?: string[]
   environment?: Record<string, string>
+  mem_limit?: string
   build?: { target?: string }
 }
 
@@ -93,6 +94,10 @@ describe("docker-compose.yaml: isolation", () => {
       expect(service.network_mode).toBeUndefined()
     },
   )
+
+  it.each(services)("%s has a memory cap", (_name, service) => {
+    expect(service.mem_limit).toMatch(/^\d+[mg]$/)
+  })
 
   it("publishes no port on the host", () => {
     for (const [name, service] of services) {

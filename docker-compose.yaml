@@ -17,6 +17,7 @@ services:
   logs-mcp:
     <<: *hardened
     build: { context: ., dockerfile: docker/Dockerfile, target: logs-mcp }
+    mem_limit: 192m  # idle use is about 80 MB; the cap stops a runaway process from taking the host
     environment:
       LOGS_MCP_PORT: "8081"
       LOGS_DIR: /logs
@@ -32,6 +33,7 @@ services:
   worker:
     <<: *hardened
     build: { context: ., dockerfile: docker/Dockerfile, target: worker }
+    mem_limit: 256m  # idle use is about 80 MB; the cap stops a runaway process from taking the host
     environment:
       LLM_PROVIDER: ${LLM_PROVIDER:?set LLM_PROVIDER in .env (openai or anthropic)}
       LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env}
@@ -65,6 +67,7 @@ services:
   bot:
     <<: *hardened
     build: { context: ., dockerfile: docker/Dockerfile, target: bot }
+    mem_limit: 512m  # idle use is about 80 MB; the cap stops a runaway process from taking the host
     environment:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}

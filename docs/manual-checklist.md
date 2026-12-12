@@ -57,5 +57,5 @@ Items marked **(spends usage)** call the real LLM provider: confirm first that s
 - [ ] Node < 26 or no pnpm: clear message (`nvm use 26`) before any question.
 - [ ] Same prompts, validations and `.env.draft` resume as in Docker mode; `.env` is `-rw-------`; no `docker` command was run.
 - [ ] The no-isolation notice is printed; answering "Start it now?" runs `./scripts/run-local.sh`, which shows `/start <code>`; the pairing works.
-- [ ] Ctrl+C in `run-local.sh` stops all three processes; closing the terminal also stops them.
-- [ ] `docs/deploy/ecosystem.config.js` under pm2 (and/or the systemd units): the three processes stay up after the terminal closes, the bot answers, and `pm2 env <id>` of the bot shows no `LLM_API_KEY`.
+- [ ] `./scripts/run-local.sh` runs ONE process (`ps` shows a single `dist/main/all.js`, about 95 MB RSS); `--separate` runs three. Ctrl+C stops everything; closing the terminal also stops it. `ss -ltn` shows ports 8080/8081 on 127.0.0.1 only.
+- [ ] `docs/deploy/ecosystem.config.js` under pm2 (and/or the systemd units): the process(es) stay up after the terminal closes, the bot answers, and `pm2 env <id>` of the bot shows no `LLM_API_KEY`.

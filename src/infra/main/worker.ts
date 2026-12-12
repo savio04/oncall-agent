@@ -36,6 +36,6 @@ const server = createWorkerServer({
   timeoutMs: config.REQUEST_TIMEOUT_MS,
 })
 
-server.listen(config.WORKER_PORT, "0.0.0.0", () =>
-  logger.info(`worker listening on port ${config.WORKER_PORT}`),
+server.listen(config.WORKER_PORT, config.BIND_HOST, () =>
+  logger.info(`worker listening on ${config.BIND_HOST}:${config.WORKER_PORT}`),
 )

@@ -1,0 +1,27 @@
+# Single-process systemd unit (about 95 MB): logs-mcp, worker and bot in one Node process (dist/main/all.js).
+# No isolation between the roles: the process holds the LLM key and the GitHub token together. For separate
+# powers use the three oncall-agent-*.service units instead. Do not enable both sets.
+#
+# Install:
+#   sudo cp docs/deploy/oncall-agent.service /etc/systemd/system/
+#   # /etc/oncall-agent/env (chmod 600, owner youruser): the contents of your .env, with REPO_PATH and LOGS_DIR set
+#   #   (REPO_PATH = REPO_HOST_PATH, LOGS_DIR = LOGS_HOST_DIR) plus DATA_DIR, WORKER_DATA_DIR and WORKSPACES_DIR
+#   sudo systemctl daemon-reload && sudo systemctl enable --now oncall-agent
+# Pairing code, once, before the first /start:
+#   cd /opt/oncall-agent && DATA_DIR=/opt/oncall-agent/data /path/to/node dist/main/pair.js
+[Unit]
+Description=oncall-agent (Telegram bot, agent worker and log reader in one process)
+After=network.target
+
+[Service]
+User=youruser
+WorkingDirectory=/opt/oncall-agent
+EnvironmentFile=/etc/oncall-agent/env
+ExecStart=/path/to/node --max-semi-space-size=1 dist/main/all.js
+MemoryMax=256M
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
