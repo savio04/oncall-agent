@@ -3,7 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/savio04/oncall-agent.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/savio04/oncall-agent.git"
+  },
   "bugs": "https://github.com/savio04/oncall-agent/issues",
   "description": "On-call agent in your Telegram: investigates bugs and logs and fixes them with your approval.",
   "engines": {
