@@ -3,7 +3,7 @@
 ## Separation of powers (enforced by compose and tests)
 - **worker:** only the `LLM_*` variables (`LLM_API_KEY` etc.); no Telegram/GitHub token; no `git` in its image.
 - **bot:** Telegram + GitHub tokens; **no `LLM_*` variable**.
-- **logs-mcp:** no secret, no internet (internal network only), logs mounted `:ro`.
+- **logs-mcp:** no secret, no internet (internal network only), the whole logs folder mounted `:ro` (every `*.log` regular file is a source; no symlinks, no recursion); in an all-sources run each source is masked before any filter.
 - Every service: non-root `1000:1000`, `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, `tmpfs /tmp`. No published ports, no Docker socket, repo mounted `:ro`. Each service lists its env vars **explicitly**.
 - `test/isolation/compose-policy.spec.ts` guards this without Docker; `container.spec.ts` checks it inside real containers. Any compose change must keep both green.
 

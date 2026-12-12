@@ -8,6 +8,12 @@ A Telegram bot that puts an AI agent (OpenAI or Anthropic, called directly throu
 2. **Fix with approval:** `/corrigir <description>` makes the agent work in an isolated clone, then shows you a summary and the diff with **Approve / Reject / Adjust** buttons. Approving pushes a branch and opens a GitHub PR.
 3. **Publish and roll back:** a separate **Publish** button merges the PR (never bypassing branch protection) and follows your CI/CD workflow. `/rollback` re-runs a previous successful deploy.
 
+## Example
+
+<p align="center"><img src="docs/images/triage-example.png" alt="Log triage in Telegram" width="360"></p>
+
+<p align="center"><em>A real triage answer from the bot in Telegram.</em></p>
+
 > **Status: M1 prototype.** All code is written and the automated tests pass, but the Docker image, the real Telegram/GitHub/OpenAI/Anthropic integrations and the VPS install have not been exercised end-to-end yet. Expect rough edges and report them. The bot's replies are in Portuguese; the install script and the docs are in English.
 
 ---
@@ -39,7 +45,7 @@ Safety properties:
 - A **Telegram bot token** from [@BotFather](https://t.me/BotFather) (`/newbot`).
 - An **OpenAI or Anthropic API key** with credit (you pick the provider during install). The `claude` CLI is not needed.
 - A local **clone of the project you want to debug** (the bot mounts it read-only).
-- A **folder with your app's logs** (a plain log file works; see [Log sources](#log-sources)).
+- A **folder with your app's logs** (by default pm2's `~/.pm2/logs`; every `*.log` file in it is read; see [Log sources](#log-sources)).
 - *Optional, needed for PRs and deploy:*
   - A GitHub repo and a **fine-grained token for that single repo** with *Contents: write* and *Pull requests: write* (add *Actions: write* for deploy/rollback).
   - A protected base branch.
@@ -51,31 +57,39 @@ For development and tests (not needed to just run it) you also need **Node 26** 
 
 ## Install
 
+<p align="center"><img src="docs/images/installer-example.png" alt="Guided installer in the terminal" width="640"></p>
+
+<p align="center"><em>The guided installer, with arrow-key menus and immediate validation. The capture uses a fake <code>curl</code> and <code>docker</code>, so the keys, pairing code and folders are examples.</em></p>
+
 ```bash
 git clone <this repo> && cd oncall-agent
-./install.sh
+./install.sh              # with Docker (default, isolated)
+./install.sh --no-docker  # without Docker: see "Without Docker" below
 ```
 
-The script asks for:
+Run it as **your own user** (who must be in the `docker` group), **not with `sudo`**. If you do run it with `sudo`, the installer fixes the ownership of `.env` by itself (`chown $SUDO_USER`), but joining the `docker` group is the right way.
 
+The installer opens with a banner and shows its steps (`[1/6] Telegram bot`, ...). Wherever the answer comes from a list it shows a **menu**: use the arrow keys (`up`/`down`, or `j`/`k`), `Enter` to choose, or the `1`-`9` keys as a shortcut. On a terminal without support (or without a TTY) the menu becomes a numbered prompt. It asks for:
+
+0. How to run: **Docker (recommended, isolated)** or **local processes (no isolation)**. If Docker is not installed it offers to continue in local mode. Without a terminal the default is Docker
 1. Telegram bot token (hidden input)
-2. LLM provider: `1) OpenAI  2) Anthropic`
-3. That provider's API key (hidden input)
-4. Model (`LLM_MODEL`). The installer shows a **suggestion** (`gpt-4.1` for OpenAI, `claude-sonnet-5-5` for Anthropic); verify it in the provider's docs and type another if you prefer
-5. Model prices in USD per million tokens, input and output: copy them from the provider's pricing page (must be positive numbers)
-6. Path of your project's clone on this machine (`REPO_HOST_PATH`)
-7. Path of your logs folder (`LOGS_HOST_DIR`)
-8. GitHub repo `owner/name` (Enter to skip), then the GitHub token if you gave one
+2. LLM provider (menu: OpenAI / Anthropic) and that provider's API key (hidden input)
+3. Model (menu: the provider's **suggestion**, `gpt-4.1` or `claude-sonnet-5-5`, or "Other (type it)"; verify it in the provider's docs) and the prices in USD per million tokens, input and output (typed; must be positive numbers)
+4. Path of your project's clone (`REPO_HOST_PATH`) and the logs folder (`LOGS_HOST_DIR`; a menu with `~/.pm2/logs` when it exists, `logs` folders inside the repository, or "Other (type a path)"). The installer never creates the folder and prints how many `*.log` files it found (a warning if none)
+5. GitHub (menu: "Enable pull requests and deploy" / "Skip for now"); if enabled: the `owner/name` repo, the token and, optionally, the deploy workflow
+
+**Each credential is validated right after you type it** (Telegram `getMe`, the LLM key with `GET /v1/models`, GitHub repo access). Interactively, a rejected value is asked again in place (up to 3 attempts, with the reason); without a terminal the script aborts naming what failed and the HTTP code.
+
+**Resuming after a failure:** every validated answer (and the non-secret ones: folder, model, prices) is saved right away in `.env.draft` (mode `0600`, written atomically, ignored by git). Run `./install.sh` again and it prints "Resuming: found saved answers (...)" (never secrets, at most the last 4 characters), does not ask what is already saved and re-validates it quietly; a value that now fails is asked again. Priority: exported variables > `.env` > `.env.draft`. `.env` only ever appears **complete**, and once it is written the draft is deleted. On **Ctrl+C** the draft is kept: the installer says "Progress saved in .env.draft; run ./install.sh again to continue".
 
 It then:
-- validates each credential live (Telegram `getMe`, the LLM key with a minimal call (`GET /v1/models` on OpenAI or Anthropic), GitHub repo access). If any fails it aborts **without writing anything** and tells you which one;
 - writes `.env` with mode `0600`;
-- builds and starts the stack (`docker compose up -d --build --wait`). The first build takes a few minutes;
-- prints a one-time pairing command such as `/start 123456`.
+- (Docker) builds and starts the stack (`docker compose up -d --build --wait`). The first build takes a few minutes. If Docker refuses because of the socket permission (`permission denied ... docker.sock`), `.env` is kept, it tells you to run `sudo usermod -aG docker $USER` and log in again, and the next run reuses `.env` without asking anything;
+- (Docker) shows, in a summary box, a one-time pairing command such as `/start 123456`.
 
-Running `./install.sh` again is safe: it reuses `.env`, revalidates, and does not change the already-paired owner.
+Running `./install.sh` again is safe: it reuses `.env` (no questions), revalidates, and does not change the already-paired owner. The banner and colors only show on a terminal (`NO_COLOR` turns colors off).
 
-**Non-interactive install:** export the variables first (`TELEGRAM_BOT_TOKEN`, `LLM_PROVIDER` (`openai` or `anthropic`), `LLM_API_KEY`, `LLM_MODEL`, `LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD`, `REPO_HOST_PATH`, `LOGS_HOST_DIR`, and optionally `LOG_FILE`, `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_BASE_BRANCH`, `DEPLOY_WORKFLOW`, `LLM_BASE_URL`) and run the script.
+**Non-interactive install:** export the variables first (`TELEGRAM_BOT_TOKEN`, `LLM_PROVIDER` (`openai` or `anthropic`), `LLM_API_KEY`, `LLM_MODEL`, `LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD`, `REPO_HOST_PATH`, `LOGS_HOST_DIR` (optional if `~/.pm2/logs` exists), and optionally `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_BASE_BRANCH`, `DEPLOY_WORKFLOW`, `LLM_BASE_URL`) and run the script. Use `INSTALL_MODE=local` (or `--no-docker`) for the no-Docker mode.
 
 ### Pair your account
 
@@ -151,8 +165,7 @@ Telegram forum topics work: each topic is its own session.
 | `LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD` | Price in USD per million input and output tokens | required (worker) |
 | `LLM_BASE_URL` | Override the API URL (proxy, tests) | provider's official URL |
 | `REPO_HOST_PATH` | Your project's clone, mounted read-only | required |
-| `LOGS_HOST_DIR` | Logs folder, mounted read-only | required |
-| `LOG_FILE` | Log file name inside that folder | `app.log` |
+| `LOGS_HOST_DIR` | Logs folder, mounted read-only; every `*.log` file in it is a source | `~/.pm2/logs` in `install.sh`/`run-local.sh` when it exists; otherwise required |
 | `GITHUB_TOKEN`, `GITHUB_REPO` | Enable PRs (`owner/name`) | off |
 | `GITHUB_BASE_BRANCH` | PR target branch | `main` |
 | `DEPLOY_WORKFLOW` | Workflow file name, e.g. `deploy.yml` | none (merge only) |
@@ -169,23 +182,49 @@ There is no built-in price table (prices change). The cost of each request is co
 
 ### Log sources
 
-By default one log file is read: `${LOGS_HOST_DIR}/${LOG_FILE}`. Other sources (`journalctl` unit, Docker container) are supported through the `LOG_SOURCES` JSON in `docker-compose.yaml`. Prefer file or `journalctl`: the Docker source needs the Docker socket, which is equivalent to root.
+Every regular `*.log` file in `LOGS_HOST_DIR` (non-recursive, symlinks ignored) is a **log source**, named after the file without `.log` (`api-out.log` -> `api-out`). The folder is re-scanned on every question, so new apps and new files appear without restarting. The agent calls `list_log_sources` to see them; `search_logs` and `error_summary` without `source` run over all of them, grouped per source (only the 20 most recently modified are scanned; the rest is reported as omitted). A file that cannot be read is reported as unreadable without failing the whole query. Everything is masked before any search.
+
+Other sources (`journalctl` unit, Docker container, a single file elsewhere) can be added through the `LOG_SOURCES` JSON; on a name collision `LOG_SOURCES` wins. Prefer file or `journalctl`: the Docker source needs the Docker socket, which is equivalent to root. Set `LOGS_DIR` only when running logs-mcp outside compose (compose sets it to `/logs`).
+
+#### pm2
+
+- Default folder: `~/.pm2/logs`. Set `LOGS_HOST_DIR` to use another one (in `.env`, or exported before `./install.sh`).
+- pm2 writes `<app>-out.log` and `<app>-error.log` per app: each becomes a source (`<app>-out`, `<app>-error`).
+- With pm2-logrotate, rotated files such as `<app>-out__2026-12-10_00-00-00.log` also show up as extra sources, sorted by recency; on all-source queries only the 20 most recent are scanned, so name the `source` to dig into an old one.
+- **Permissions:** the container runs as uid 1000, so the files must be world-readable or owned by uid 1000 (`chmod o+r ~/.pm2/logs/*.log`, or run pm2 as that user).
+- **The folder must be on the machine where the bot runs.** If pm2 runs on another server, sync or mount its logs here (rsync, sshfs, ...). (`journalctl` unit, Docker container) are supported through the `LOG_SOURCES` JSON in `docker-compose.yaml`. Prefer file or `journalctl`: the Docker source needs the Docker socket, which is equivalent to root.
 
 ---
 
-## Run locally (no Docker)
+## Without Docker
 
-For trying it out on your own machine. **Not isolated**: the worker runs as your user, so use a throwaway repository and a restricted GitHub token.
+To try it on your machine or to run it on a server without Docker. **Not isolated** (see the table below): use a throwaway repository and a restricted GitHub token.
 
-Requirements: Node 26 (`nvm use 26`), pnpm, plus the same credentials as above (an API key from an LLM provider; the `claude` CLI is not needed).
+Requirements: Node 26 (`nvm use 26`), pnpm, curl, plus the same credentials as above (an API key from an LLM provider; the `claude` CLI is not needed).
+
+**1. Installer.** `./install.sh --no-docker` (or `INSTALL_MODE=local`) asks the same questions, runs the same validations and `.env.draft` resume, and writes the same `.env` (`0600`), but uses neither Docker nor compose. It checks Node >= 26 (`nvm use 26`), pnpm and curl, prints an honest notice about the lack of isolation and, on a terminal, offers "Start it now?" (runs `./scripts/run-local.sh`). No manual `cp .env.example .env` needed.
 
 ```bash
-pnpm install
-cp .env.example .env     # fill TELEGRAM_BOT_TOKEN, LLM_PROVIDER, LLM_API_KEY, LLM_MODEL, both prices, REPO_HOST_PATH, LOGS_HOST_DIR
-./scripts/run-local.sh
+./install.sh --no-docker
+./scripts/run-local.sh      # installs dependencies if missing, builds, starts logs-mcp, worker and bot and prints /start <code>
 ```
 
-The script builds, starts logs-mcp, the worker and the bot (each with only the variables it needs), prints the pairing command (`/start <code>`) and stops everything on Ctrl+C. State goes to `./data` (the worker's session histories go to `./data/worker`, configurable with `WORKER_DATA_DIR`).
+`run-local.sh` builds, starts the three processes (each with only the variables it needs), prints the pairing command (`/start <code>`) and stops everything on Ctrl+C. State goes to `./data` (the worker's session histories go to `./data/worker`, configurable with `WORKER_DATA_DIR`). The pairing code only exists while the processes are up, so `run-local.sh` shows it, not the installer.
+
+**2. Keeping it running.** The `run-local.sh` processes die when the terminal closes. To keep them up, use one of these examples (after `pnpm install && pnpm build`), both with the same variable separation as `run-local.sh` and `docker-compose.yaml`:
+- **pm2:** [`docs/deploy/ecosystem.config.js`](docs/deploy/ecosystem.config.js) reads `.env` and gives each app only what it uses: `pm2 start docs/deploy/ecosystem.config.js && pm2 save && pm2 startup`. Note: pm2 passes along the environment of the shell that started it; start it from a shell with no exported secrets.
+- **systemd:** [`oncall-agent-logs-mcp.service`](docs/deploy/oncall-agent-logs-mcp.service), [`oncall-agent-worker.service`](docs/deploy/oncall-agent-worker.service) and [`oncall-agent-bot.service`](docs/deploy/oncall-agent-bot.service): adjust paths/user, put each service's secrets in `/etc/oncall-agent/{worker,bot}.env` (`chmod 600`) and run `systemctl enable --now`. Each unit's environment is clean, so only what is in the unit applies.
+- The pairing code (once, before the first `/start`): `DATA_DIR=$PWD/data node dist/main/pair.js`.
+
+**3. What you lose without Docker:**
+
+| Protection | With Docker | Without Docker |
+|---|---|---|
+| Worker/bot isolation | Separate containers and networks | Same user and same OS: a compromised process can see the others' files and environment |
+| Read-only repository | Mounted `:ro` | Write access as your user; "only writes in the clone" is enforced by the agent's code alone |
+| Network separation | `logs-mcp` has no internet; nothing publishes a port on the host | No network isolation: the three listen on `127.0.0.1` (`8080` and `8081`) and can reach the internet |
+| Non-root user / `cap_drop` | Non-root user, capabilities dropped, read-only root | Runs as your user with all its permissions |
+| Per-process secrets | Each service gets only its variables | Same with `run-local.sh`/systemd; with pm2 it depends on the shell that started it |
 
 ## Operating
 
@@ -204,12 +243,13 @@ State (owner, sessions, pending proposals, audit) lives in the `data` SQLite vol
 
 1. **Install** with `./install.sh`; time it (goal: 10 minutes or less). Check `ls -l .env` shows `-rw-------`.
 2. **Pairing:** `/start <code>` works; a second Telegram account gets no reply; reusing the code does nothing.
-3. **Masking:** put a line with a fake CPF, e-mail and token in your log, ask the bot about that error, and confirm none of them appear in the answer.
-4. **Triage:** ask about 3-5 real bugs. Try `/novo`, `/cancelar` (during a long answer) and `/status`.
-5. **Budget:** set `MAX_BUDGET_PER_DAY_USD=0.01`, restart, ask twice; the bot should refuse with a notice.
-6. **Fix flow** (use a throwaway repo first): `/corrigir ...`, review the diff, **Aprovar**, check the PR on GitHub matches.
-7. **Publish and `/rollback`** against a test workflow; check `/historico`.
-8. **Sensitive files:** ask for a change to `.env` or `.github/workflows/*`; the proposal must be refused.
+3. **Log sources:** ask the bot to list the log sources; start a new pm2 app (or create a new `*.log` in the folder) and ask again without restarting: it must appear.
+4. **Masking:** put a line with a fake CPF, e-mail and token in your log, ask the bot about that error, and confirm none of them appear in the answer.
+5. **Triage:** ask about 3-5 real bugs. Try `/novo`, `/cancelar` (during a long answer) and `/status`.
+6. **Budget:** set `MAX_BUDGET_PER_DAY_USD=0.01`, restart, ask twice; the bot should refuse with a notice.
+7. **Fix flow** (use a throwaway repo first): `/corrigir ...`, review the diff, **Aprovar**, check the PR on GitHub matches.
+8. **Publish and `/rollback`** against a test workflow; check `/historico`.
+9. **Sensitive files:** ask for a change to `.env` or `.github/workflows/*`; the proposal must be refused.
 
 Full version with more checks: [`docs/manual-checklist.md`](docs/manual-checklist.md).
 
@@ -221,6 +261,8 @@ Full version with more checks: [`docs/manual-checklist.md`](docs/manual-checklis
 - **Provider 401/403 error, or "model not found":** provider, key and model must match (an OpenAI key with `LLM_PROVIDER=anthropic` is rejected, and one provider's model id does not exist on the other). Fix `.env` and run `docker compose up -d` (or `./install.sh` again, which revalidates the key).
 - **Provider 429 error:** rate limit or no credit on the account; the worker retries a few times and then reports the error.
 - **Installer says a credential was refused:** it printed which one (with the HTTP code) and wrote nothing. Fix it and re-run.
+- **`Could not read source '<name>'`:** that file is unreadable by the container (uid 1000): fix the permissions (see [pm2](#pm2)).
+- **"No log sources found":** the logs folder has no `*.log` files (empty, wrong `LOGS_HOST_DIR`, or the app has not logged yet).
 - **The bot doesn't answer:** you must be the paired owner, in a private chat. Check `docker compose logs bot`.
 - **Publish refuses to merge:** checks are failing, the branch is protected, or there is a conflict. The bot explains and never forces it.
 
@@ -257,4 +299,9 @@ test/{unit,repositories,helpers,integration,isolation}
 docker/  docker-compose.yaml  install.sh
 ```
 
-Specs live outside this repo, in `../.specs/` (`features/m1-prototipo`, `features/restructure/design.md`).
+## Contributing, security and license
+
+- Contributions: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- Found a vulnerability? **Do not open a public issue**: see [`SECURITY.md`](SECURITY.md).
+- License: [MIT](LICENSE).
+

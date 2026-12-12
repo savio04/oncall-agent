@@ -38,14 +38,14 @@ Dependency direction: `infra -> domain -> core`. `domain/` never imports `infra/
 
 - **The worker has no GitHub or Telegram token; the bot has no LLM key (`LLM_API_KEY`).** Each compose service gets only the variables it uses.
 - **The worker's tools are an allow-list per mode** (triage: read-only; fix: + `edit_file`/`write_file`/`run_tests`), confined to the repo/clone root; a call outside the list is refused and recorded as a denial.
-- **All log text is masked before it reaches the model** (tokens, JWTs, e-mails, CPF/CNPJ, `user:pass@`, `Authorization`). The agent reads logs only through logs-mcp.
+- **All log text is masked before it reaches the model** (tokens, JWTs, e-mails, CPF/CNPJ, `user:pass@`, `Authorization`). The agent reads logs only through logs-mcp, which exposes every `*.log` in `LOGS_HOST_DIR` (e.g. pm2's folder) as a source (`LogSourceCatalog` port; tools `list_log_sources`, `search_logs`, `error_summary`; omitting `source` covers all sources).
 - **Writes happen only in an isolated clone -> diff -> owner approval -> PR.** Triage is read-only. The repository is mounted `:ro`.
 - **Approval is bound to `proposalId` + `diffHash`.** A stale or already-used button has no effect.
 - **Merge never bypasses branch protection or failing checks.**
 - **Secrets never go in argv, logs, errors or audit.** Credentials go through stdin or env.
 - **Only the paired owner is obeyed;** everyone else is ignored silently.
 - **User-facing text is pt-BR and lives only in `infra/telegram/presenters`.** Domain returns data and stable codes.
-- **Specs are the source of truth** (`../.specs/`). If code must deviate, stop and ask the user.
+- **This repo's docs are the source of truth** (this file and `docs/agents/rules/`). If code must deviate from them, or a requirement is unclear, stop and ask the maintainer.
 - Prefer the simplest solution: if arithmetic or already-available data solves it, don't add a query, SQL field or abstraction.
 
 ## Rules
@@ -54,7 +54,7 @@ Load the relevant rule file before writing code:
 
 | Working on | Load |
 |---|---|
-| Starting any task, specs, deviations | [`docs/agents/rules/workflow.md`](docs/agents/rules/workflow.md) |
+| Starting any task, deviations | [`docs/agents/rules/workflow.md`](docs/agents/rules/workflow.md) |
 | Layers, DI, the three processes, flows | [`docs/agents/rules/architecture.md`](docs/agents/rules/architecture.md) |
 | Where a file goes, naming | [`docs/agents/rules/structure.md`](docs/agents/rules/structure.md) |
 | New module, use-case, repository, controller, presenter | [`docs/agents/rules/module.md`](docs/agents/rules/module.md) |
@@ -65,13 +65,6 @@ Load the relevant rule file before writing code:
 | Writing tests, deciding if work is done | [`docs/agents/rules/testing.md`](docs/agents/rules/testing.md) |
 | Env vars (`LLM_*`, prices, budgets) | `src/infra/env/env.ts` + `.env.example` |
 | Docker, install | `docker/Dockerfile`, `docker-compose.yaml`, `install.sh` |
-
-Specs live outside this repo:
-
-| What | Where |
-|---|---|
-| M1 prototype spec and tasks | `../.specs/features/m1-prototipo/` |
-| Restructure design (layout, modules, contracts) | `../.specs/features/restructure/design.md` |
 
 Manual end-to-end checks: `docs/manual-checklist.md`.
 

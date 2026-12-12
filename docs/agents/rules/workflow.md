@@ -1,15 +1,15 @@
-# Workflow: Specs First
+# Workflow: Docs First
 
-Specs live in `../.specs/` (outside this repo): `features/m1-prototipo/` (requirements and tasks) and `features/restructure/design.md` (layout, modules, cross-module contracts). Specs are in Portuguese.
+The rules in `AGENTS.md` and `docs/agents/rules/` describe the layout, the modules and the cross-module contracts. Read them before changing anything.
 
 ## Before coding
-1. Read the relevant spec and `design.md`. Requirement IDs (`SEC-01`, ...) appear in test names.
+1. Read the relevant rule files (see the table in `AGENTS.md`).
 2. Find the closest existing module and copy its shape.
 
 ## While coding
 - Small, focused changes; behavior-preserving unless the spec says otherwise.
-- If the spec is wrong, ambiguous, or the code must deviate: **stop and tell the user**. Don't silently diverge.
-- New feature with no spec: ask for one (or propose a short one) before anything non-trivial.
+- If the docs are wrong or ambiguous, or the code must deviate from them: **stop and tell the maintainer**. Don't silently diverge.
+- New feature with no documented design: open an issue or propose a short design before anything non-trivial.
 - Spending real LLM usage (calling the real OpenAI/Anthropic API) needs the user's OK first.
 
 ## After coding

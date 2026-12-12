@@ -14,7 +14,7 @@
 ## Unit tests
 - Target use-cases and pure services (mask, reduce, sensitive-files). Construct them with in-memory repositories from `test/repositories/` and fakes from `test/helpers/`.
 - In-memory repositories must reproduce real semantics (uniqueness, ordering, one-time consumption); if they drift from the SQLite adapter the tests lie.
-- Names describe behavior; include the requirement ID (`SEC-01`) when there is one. Assert error `code`, not message text.
+- Names describe behavior; name the security invariant being protected when there is one. Assert error `code`, not message text.
 - Cover the happy path, every error code, and the edges (budget exactly at the limit, stale hash, busy run).
 
 ## Integration tests

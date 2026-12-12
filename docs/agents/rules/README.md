@@ -4,7 +4,7 @@ Rules for AI agents working in `oncall-agent`. Entry point is `../../../AGENTS.m
 
 | File | Read it when |
 |---|---|
-| [workflow.md](workflow.md) | Starting any task (specs first, how to deviate) |
+| [workflow.md](workflow.md) | Starting any task (docs first, how to deviate) |
 | [architecture.md](architecture.md) | Touching layers, DI, the bot/worker/logs-mcp split, flows |
 | [structure.md](structure.md) | Deciding where a file goes and how to name it |
 | [module.md](module.md) | Building a module, use-case, repository, controller or presenter |
