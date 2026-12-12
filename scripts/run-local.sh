@@ -17,17 +17,21 @@ set -a; source .env; set +a
 : "${LLM_INPUT_PRICE_PER_MTOK_USD:?set LLM_INPUT_PRICE_PER_MTOK_USD in .env}"
 : "${LLM_OUTPUT_PRICE_PER_MTOK_USD:?set LLM_OUTPUT_PRICE_PER_MTOK_USD in .env}"
 : "${REPO_HOST_PATH:?set REPO_HOST_PATH in .env}"
+# default: pm2's log folder, when it exists
+[[ -z "${LOGS_HOST_DIR:-}" && -d "$HOME/.pm2/logs" ]] && LOGS_HOST_DIR="$HOME/.pm2/logs"
 : "${LOGS_HOST_DIR:?set LOGS_HOST_DIR in .env}"
+echo "Using logs folder: $LOGS_HOST_DIR"
 
 export DATA_DIR="${DATA_DIR:-$PWD/data}"
 export REPO_PATH="$REPO_HOST_PATH"
 export WORKSPACES_DIR="${WORKSPACES_DIR:-$DATA_DIR/workspaces}"
 export WORKER_URL="http://127.0.0.1:${WORKER_PORT:-8080}"
 export LOGS_MCP_URL="http://127.0.0.1:${LOGS_MCP_PORT:-8081}/mcp"
-export LOG_SOURCES="{\"app\":{\"type\":\"file\",\"path\":\"${LOGS_HOST_DIR}/${LOG_FILE:-app.log}\"}}"
+export LOGS_DIR="$LOGS_HOST_DIR"
 export WORKER_DATA_DIR="${WORKER_DATA_DIR:-$PWD/data/worker}"
 mkdir -p "$WORKSPACES_DIR" "$WORKER_DATA_DIR"
 
+[[ -d node_modules ]] || pnpm install --frozen-lockfile
 pnpm build >/dev/null
 
 pids=()
@@ -35,7 +39,7 @@ cleanup() { kill "${pids[@]}" 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 
 # each process only receives what it needs, as in docker-compose.yaml
-env -i PATH="$PATH" HOME="$HOME" LOGS_MCP_PORT="${LOGS_MCP_PORT:-8081}" LOG_SOURCES="$LOG_SOURCES" \
+env -i PATH="$PATH" HOME="$HOME" LOGS_MCP_PORT="${LOGS_MCP_PORT:-8081}" LOGS_DIR="$LOGS_DIR" \
   node dist/main/logs-mcp.js & pids+=($!)
 env -i PATH="$PATH" HOME="$HOME" LLM_PROVIDER="$LLM_PROVIDER" LLM_API_KEY="$LLM_API_KEY" \
   LLM_MODEL="$LLM_MODEL" LLM_INPUT_PRICE_PER_MTOK_USD="$LLM_INPUT_PRICE_PER_MTOK_USD" \

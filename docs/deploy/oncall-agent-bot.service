@@ -1,0 +1,27 @@
+# See oncall-agent-logs-mcp.service for the install steps.
+# /etc/oncall-agent/bot.env (chmod 600, owner youruser) holds ONLY the bot's variables:
+#   TELEGRAM_BOT_TOKEN=...
+#   (optional) GITHUB_TOKEN, GITHUB_REPO, GITHUB_BASE_BRANCH, DEPLOY_WORKFLOW, MAX_BUDGET_PER_REQUEST_USD, MAX_BUDGET_PER_DAY_USD
+# The bot never receives the LLM key. Pairing code, once, before the first /start:
+#   cd /opt/oncall-agent && DATA_DIR=/opt/oncall-agent/data /path/to/node dist/main/pair.js
+[Unit]
+Description=oncall-agent bot (Telegram, GitHub, SQLite)
+After=network.target oncall-agent-worker.service
+Wants=oncall-agent-worker.service
+
+[Service]
+User=youruser
+WorkingDirectory=/opt/oncall-agent
+EnvironmentFile=/etc/oncall-agent/bot.env
+Environment=DATA_DIR=/opt/oncall-agent/data
+Environment=WORKER_URL=http://127.0.0.1:8080
+Environment=WORKSPACES_DIR=/opt/oncall-agent/data/workspaces
+# REPO_PATH=<the REPO_HOST_PATH of your .env>
+Environment=REPO_PATH=/home/youruser/mysite
+ExecStart=/path/to/node dist/main/bot.js
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,21 @@
+# systemd example (no Docker). Copy the three oncall-agent-*.service files to /etc/systemd/system/, replace
+# /opt/oncall-agent, /path/to/node (`which node`, Node >= 26) and `youruser`, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now oncall-agent-logs-mcp oncall-agent-worker oncall-agent-bot
+# Each unit receives only its own variables (explicit Environment= lines + a per-service secrets file).
+[Unit]
+Description=oncall-agent logs-mcp (reads the logs, masks them)
+After=network.target
+
+[Service]
+User=youruser
+WorkingDirectory=/opt/oncall-agent
+Environment=LOGS_MCP_PORT=8081
+# LOGS_DIR=<the LOGS_HOST_DIR of your .env>
+Environment=LOGS_DIR=/home/youruser/.pm2/logs
+ExecStart=/path/to/node dist/main/logs-mcp.js
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

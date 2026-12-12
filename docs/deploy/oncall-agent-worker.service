@@ -1,0 +1,30 @@
+# See oncall-agent-logs-mcp.service for the install steps.
+# /etc/oncall-agent/worker.env (chmod 600, owner youruser) holds ONLY the worker's variables:
+#   LLM_PROVIDER=openai
+#   LLM_API_KEY=...
+#   LLM_MODEL=...
+#   LLM_INPUT_PRICE_PER_MTOK_USD=...
+#   LLM_OUTPUT_PRICE_PER_MTOK_USD=...
+#   (optional) LLM_BASE_URL, REQUEST_TIMEOUT_MS, MAX_BUDGET_PER_REQUEST_USD, TEST_COMMAND
+[Unit]
+Description=oncall-agent worker (the agent loop, holds the LLM key)
+After=network.target oncall-agent-logs-mcp.service
+Wants=oncall-agent-logs-mcp.service
+
+[Service]
+User=youruser
+WorkingDirectory=/opt/oncall-agent
+EnvironmentFile=/etc/oncall-agent/worker.env
+Environment=WORKER_PORT=8080
+Environment=LOGS_MCP_URL=http://127.0.0.1:8081/mcp
+Environment=WORKER_DATA_DIR=/opt/oncall-agent/data/worker
+Environment=WORKSPACES_DIR=/opt/oncall-agent/data/workspaces
+# REPO_PATH=<the REPO_HOST_PATH of your .env>
+Environment=REPO_PATH=/home/youruser/mysite
+ExecStart=/path/to/node dist/main/worker.js
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
