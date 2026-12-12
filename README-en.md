@@ -307,6 +307,17 @@ test/{unit,repositories,helpers,integration,isolation}
 docker/  docker-compose.yaml  install.sh
 ```
 
+## Roadmap
+
+**Next feature: WhatsApp.** Today oncall-agent talks only over Telegram. The goal is the same flow (triage, `/corrigir` with approval, publish and `/rollback`) over WhatsApp too, with the channel chosen by configuration. It is **not implemented yet**; what follows is the intent, not a delivery date.
+
+- **Channel as an adapter.** The domain (`src/domain/`) does not import Telegram, and the channel lives in `src/infra/telegram/`. WhatsApp would be a second adapter under `src/infra/`, reusing the use cases, the worker and logs-mcp unchanged.
+- **What must be generalized first.** A few details are still Telegram's: the owner is identified by `telegramId`, button payloads (`callback_data`) are capped at 64 bytes, sessions use Telegram topics and the diff size limit assumes a Telegram message. These become a "channel" concept (owner identity, actions and message limits).
+- **Open points.** WhatsApp's official API (Cloud API) needs a Meta Business account and a public HTTPS address to receive webhooks, unlike Telegram, which works by polling and needs no open port. That affects the no-Docker mode and the rule that nothing publishes a port on the host. Buttons and long messages have their own limits too. Unofficial libraries exist, but they violate the terms of service and can get the number banned, so they are not the planned path.
+- **Security.** The same principle holds: only the paired owner is obeyed, and approval stays bound to the `proposalId` and the diff hash.
+
+Suggestions and help are welcome: open an issue describing how you plan to use it.
+
 ## Contributing, security and license
 
 - Contributions: [`CONTRIBUTING.md`](CONTRIBUTING.md).
