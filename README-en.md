@@ -10,7 +10,7 @@ A Telegram bot that puts an AI agent (OpenAI or Anthropic, called directly throu
 
 ## Example
 
-<p align="center"><img src="docs/images/triage-example.png" alt="Log triage in Telegram" width="360"></p>
+<p align="center"><img src="docs/images/triage-example.png" alt="Log triage in Telegram" width="480"></p>
 
 <p align="center"><em>A real triage answer from the bot in Telegram.</em></p>
 
@@ -62,7 +62,7 @@ For development and tests (not needed to just run it) you also need **Node 26** 
 <p align="center"><em>The guided installer, with arrow-key menus and immediate validation. The capture uses a fake <code>curl</code> and <code>docker</code>, so the keys, pairing code and folders are examples.</em></p>
 
 ```bash
-git clone <this repo> && cd oncall-agent
+git clone https://github.com/savio04/oncall-agent.git && cd oncall-agent
 ./install.sh              # with Docker (default, isolated)
 ./install.sh --no-docker  # without Docker: see "Without Docker" below
 ```

@@ -10,7 +10,7 @@ Um bot de Telegram que coloca um agente de IA (OpenAI ou Anthropic, chamados dir
 
 ## Exemplo
 
-<p align="center"><img src="docs/images/triage-example.png" alt="Triagem de logs no Telegram" width="360"></p>
+<p align="center"><img src="docs/images/triage-example.png" alt="Triagem de logs no Telegram" width="480"></p>
 
 <p align="center"><em>Uma resposta real de triagem do bot no Telegram.</em></p>
 
@@ -62,7 +62,7 @@ Para desenvolvimento e testes (não é preciso só para rodar) você também pre
 <p align="center"><em>O instalador guiado, com menus por setas e validação na hora. A captura usa um <code>curl</code> e um <code>docker</code> simulados, então as chaves, o código de pareamento e as pastas são de exemplo.</em></p>
 
 ```bash
-git clone <este repo> && cd oncall-agent
+git clone https://github.com/savio04/oncall-agent.git && cd oncall-agent
 ./install.sh              # com Docker (padrão, isolado)
 ./install.sh --no-docker  # sem Docker: veja "Sem Docker" mais abaixo
 ```
