@@ -26,6 +26,7 @@ const compose = parse(
   name?: string
   services: Record<string, Service>
   networks: Record<string, { internal?: boolean } | null>
+  volumes?: Record<string, unknown>
 }
 const services = Object.entries(compose.services)
 const variables = (service: string) =>
@@ -46,11 +47,13 @@ describe("docker-compose.yaml: separation of powers", () => {
     expect(
       variables("worker").filter((key) => /TELEGRAM|GITHUB/.test(key)),
     ).toEqual([])
-    expect(variables("worker")).toContain("ANTHROPIC_API_KEY")
+    expect(variables("worker")).toContain("LLM_API_KEY")
+    expect(variables("worker")).toContain("LLM_PROVIDER")
   })
 
-  it("gives the bot no Anthropic key and logs-mcp no secret at all", () => {
-    expect(variables("bot")).not.toContain("ANTHROPIC_API_KEY")
+  it("gives the bot no LLM key and logs-mcp no secret at all", () => {
+    expect(variables("bot").filter((key) => key.startsWith("LLM_"))).toEqual([])
+    expect(variables("bot")).not.toContain("LLM_API_KEY")
     expect(
       variables("logs-mcp").filter((key) =>
         /KEY|TOKEN|SECRET|PASSWORD/.test(key),
@@ -118,6 +121,14 @@ describe("docker-compose.yaml: isolation", () => {
     expect(mounts("logs-mcp").some((mount) => mount.includes("/repo"))).toBe(
       false,
     )
+  })
+
+  it("keeps worker sessions in the worker-data volume at /data, not shared with the bot", () => {
+    expect(mounts("worker")).toContain("worker-data:/data")
+    expect(mounts("bot")).not.toContain("worker-data:/data")
+    expect(mounts("bot")).toContain("data:/data")
+    expect(Object.keys(compose.volumes ?? {})).toContain("worker-data")
+    expect(Object.keys(compose.volumes ?? {})).not.toContain("claude-home")
   })
 
   it("mounts neither the Docker socket nor the host root", () => {

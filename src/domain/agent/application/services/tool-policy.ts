@@ -1,9 +1,19 @@
-/** Which Claude tools a run may use; decided by the worker from the run mode. */
+export const toolNames = [
+  "read_file",
+  "grep",
+  "glob",
+  "search_logs",
+  "error_summary",
+  "edit_file",
+  "write_file",
+  "run_tests",
+] as const
+
+export type ToolName = (typeof toolNames)[number]
+
+/** Which tools a run may use; decided by the worker from the run mode. */
 export interface Policy {
-  /** Native tools available (`--tools`). */
-  tools: string[]
-  /** Tools allowed without asking (`--allowedTools`); MCP only by exact name. */
-  allowedTools: string[]
-  /** Rules always denied (`--disallowedTools`), even if the rest allows them. */
-  disallowedTools?: string[]
+  tools: readonly ToolName[]
+  /** `run_tests` only: the exact command to execute (program + arguments, no shell). */
+  testCommand?: string[]
 }

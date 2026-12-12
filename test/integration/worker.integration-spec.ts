@@ -1,8 +1,8 @@
 import {
   mkdirSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
-  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { AgentEvent } from "@/domain/agent/application/gateways/agent-gateway"
 import { createWorkerServer } from "@/infra/worker/server"
 
-import { createFakeClaude } from "../helpers/fake-claude"
+import { FakeLlmProvider, fakePrices } from "../helpers/fake-llm-provider"
 
 const validCloneId = "0123456789ab"
 let directory: string
@@ -23,6 +23,12 @@ let repo: string
 let workspaces: string
 let server: ReturnType<typeof createWorkerServer>
 let base: string
+let provider: FakeLlmProvider
+const base2 = () => ({
+  provider,
+  prices: fakePrices,
+  dataDir: join(directory, "data"),
+})
 
 beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), "oncall-worker-"))
@@ -30,13 +36,14 @@ beforeAll(async () => {
   mkdirSync(repo)
   workspaces = join(directory, "ws")
   mkdirSync(join(workspaces, validCloneId), { recursive: true })
+  provider = new FakeLlmProvider()
   server = createWorkerServer({
+    ...base2(),
     repoPath: repo,
     workspacesDir: workspaces,
     testCommand: "pnpm test",
     maxBudgetUsd: 0.5,
     timeoutMs: 20_000,
-    claudeBin: createFakeClaude(directory),
     maxConcurrent: 1,
     logsMcpUrl: "http://logs-mcp:8081/mcp",
   })
@@ -63,12 +70,8 @@ const events = async (response: Response): Promise<AgentEvent[]> =>
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line) as AgentEvent)
-const echo = (list: AgentEvent[]) =>
-  JSON.parse((list[1] as { text: string }).text) as {
-    argv: string[]
-    cwd: string
-    prompt: string
-  }
+const lastRequest = () => provider.requests.at(-1)!
+const toolNames = () => lastRequest().tools.map((tool) => tool.name)
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 describe("worker HTTP", () => {
@@ -85,18 +88,26 @@ describe("worker HTTP", () => {
     const list = await events(response)
 
     expect(list.map((event) => event.kind)).toEqual(["init", "text", "result"])
-    expect(list.at(-1)).toMatchObject({ ok: true, costUsd: 0.001 })
+    expect(list.at(-1)).toMatchObject({
+      ok: true,
+      text: "ok",
+      costUsd: 0.001,
+      denials: [],
+    })
   })
 
-  it("the policy and the directory come from the worker, not from the caller", async () => {
-    const { argv, cwd, prompt } = echo(
-      await events(await post("/run", { mode: "triage", prompt: "x" })),
-    )
+  it("the tools come from the worker's mode policy, not from the caller (triage is read-only)", async () => {
+    await events(await post("/run", { mode: "triage", prompt: "x" }))
 
-    expect(cwd).toBe(repo)
-    expect(prompt).toBe("x")
-    expect(argv[argv.indexOf("--tools") + 1]).toBe("Read,Grep,Glob")
-    expect(argv).not.toContain("--dangerously-skip-permissions")
+    expect(lastRequest().messages).toEqual([{ role: "user", text: "x" }])
+    expect(toolNames()).toEqual([
+      "read_file",
+      "grep",
+      "glob",
+      "search_logs",
+      "error_summary",
+    ])
+    expect(lastRequest().system).toMatch(/DATA/)
   })
 
   it("rejects fields that would try to change cwd, tools or mode", async () => {
@@ -123,34 +134,58 @@ describe("worker HTTP", () => {
   })
 
   it("the caller may lower the cost cap but not raise it", async () => {
-    const cap = async (maxBudgetUsd?: number) => {
-      const { argv } = echo(
-        await events(
-          await post("/run", {
-            mode: "triage",
-            prompt: "x",
-            ...(maxBudgetUsd ? { maxBudgetUsd } : {}),
-          }),
-        ),
+    // each model turn costs US$ 0.2: cap 0.5 -> 3 turns, 0.1 -> 1 turn
+    const turns = async (maxBudgetUsd?: number) => {
+      const before = provider.requests.length
+      const list = await events(
+        await post("/run", {
+          mode: "triage",
+          prompt: "spend",
+          ...(maxBudgetUsd ? { maxBudgetUsd } : {}),
+        }),
       )
 
-      return argv[argv.indexOf("--max-budget-usd") + 1]
+      expect(list.at(-1)).toMatchObject({
+        ok: false,
+        error: "error_max_budget_usd",
+      })
+
+      return provider.requests.length - before
     }
 
-    expect(await cap()).toBe("0.5")
-    expect(await cap(0.1)).toBe("0.1")
-    expect(await cap(100)).toBe("0.5")
+    expect(await turns()).toBe(3)
+    expect(await turns(0.1)).toBe(1)
+    expect(await turns(100)).toBe(3)
   })
 
-  it("resumes the session with a valid resumeId", async () => {
-    const id = "22222222-2222-4222-8222-222222222222"
-    const { argv } = echo(
-      await events(
-        await post("/run", { mode: "triage", prompt: "x", resumeId: id }),
-      ),
+  it("a new session id is stored and resumed: the next run sees the earlier conversation", async () => {
+    const first = await events(
+      await post("/run", { mode: "triage", prompt: "first" }),
+    )
+    const id = (first[0] as { sessionId: string }).sessionId
+
+    expect(id).toMatch(/^[0-9a-f-]{36}$/)
+
+    const second = await events(
+      await post("/run", { mode: "triage", prompt: "second", resumeId: id }),
     )
 
-    expect(argv[argv.indexOf("--resume") + 1]).toBe(id)
+    expect(second[0]).toEqual({ kind: "init", sessionId: id })
+    expect(lastRequest().messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+    ])
+  })
+
+  it("an unknown resumeId starts a conversation under that id", async () => {
+    const id = "22222222-2222-4222-8222-222222222222"
+    const list = await events(
+      await post("/run", { mode: "triage", prompt: "x", resumeId: id }),
+    )
+
+    expect(list[0]).toEqual({ kind: "init", sessionId: id })
+    expect(lastRequest().messages).toHaveLength(1)
   })
 
   it("POST /cancel interrupts the run and the stream ends with 'cancelled'", async () => {
@@ -168,7 +203,7 @@ describe("worker HTTP", () => {
     expect((await post("/cancel", { runId })).status).toBe(404)
   })
 
-  it("if the client disconnects, the claude process is killed", async () => {
+  it("if the client disconnects, the loop is aborted", async () => {
     const abort = new AbortController()
     const response = await post(
       "/run",
@@ -177,14 +212,14 @@ describe("worker HTTP", () => {
     )
     await response.body!.getReader().read() // receives the init
     await sleep(300)
-    const pid = Number(readFileSync(join(directory, "pid"), "utf8"))
+    const request = lastRequest()
 
-    expect(() => process.kill(pid, 0)).not.toThrow() // alive
+    expect(request.aborted()).toBe(false) // the model call is pending
 
     abort.abort()
     await sleep(800)
 
-    expect(() => process.kill(pid, 0)).toThrow() // dead
+    expect(request.aborted()).toBe(true)
   })
 
   it("limits concurrent runs (429)", async () => {
@@ -219,47 +254,56 @@ describe("worker HTTP", () => {
 })
 
 describe("worker HTTP (fix mode)", () => {
-  const argvOf = async (body: unknown) => {
-    const { argv, cwd } = echo(await events(await post("/run", body)))
-
-    return { argv, cwd }
-  }
-  const valueOf = (argv: string[], flag: string) => argv[argv.indexOf(flag) + 1]
-
-  it("uses the clone as cwd and the fix policy, with Bash only for the exact test command", async () => {
-    const { argv, cwd } = await argvOf({
-      mode: "fix",
-      prompt: "fix it",
-      cloneId: validCloneId,
-    })
-
-    expect(cwd).toBe(realpathSync(join(workspaces, validCloneId)))
-    expect(cwd).not.toBe(repo)
-    expect(valueOf(argv, "--tools")).toBe("Read,Grep,Glob,Edit,Write,Bash")
-
-    const allowed = valueOf(argv, "--allowedTools")!.split(",")
-
-    expect(allowed).toContain("Edit")
-    expect(allowed).toContain("Write")
-    expect(allowed).toContain("Bash(pnpm test)")
-    expect(allowed).not.toContain("Bash")
-    expect(valueOf(argv, "--disallowedTools")).toContain("Edit(.git/**)")
-    expect(argv).not.toContain("--dangerously-skip-permissions")
-  })
-
-  it("without a test command there is no Bash", async () => {
+  const otherServer = async (extra: Record<string, unknown>) => {
     const other = createWorkerServer({
+      ...base2(),
       repoPath: repo,
-      workspacesDir: workspaces,
       maxBudgetUsd: 0.5,
       timeoutMs: 20_000,
-      claudeBin: createFakeClaude(directory),
+      ...extra,
     })
     await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve))
 
+    return {
+      url: `http://127.0.0.1:${(other.address() as AddressInfo).port}/run`,
+      close: () =>
+        new Promise((resolve) => {
+          other.closeAllConnections()
+          other.close(resolve)
+        }),
+    }
+  }
+
+  it("uses the clone as the only writable place and the fix tools, with run_tests only for the configured command", async () => {
+    await events(
+      await post("/run", {
+        mode: "fix",
+        prompt: "edit it",
+        cloneId: validCloneId,
+      }),
+    )
+
+    expect(toolNames()).toEqual([
+      "read_file",
+      "grep",
+      "glob",
+      "search_logs",
+      "error_summary",
+      "edit_file",
+      "write_file",
+      "run_tests",
+    ])
+    expect(
+      readFileSync(join(workspaces, validCloneId, "new.txt"), "utf8"),
+    ).toBe("new content\n")
+    expect(existsSync(join(repo, "new.txt"))).toBe(false)
+  })
+
+  it("without a test command there is no run_tests", async () => {
+    const other = await otherServer({ workspacesDir: workspaces })
+
     try {
-      const url = `http://127.0.0.1:${(other.address() as AddressInfo).port}/run`
-      const response = await fetch(url, {
+      const response = await fetch(other.url, {
         method: "POST",
         body: JSON.stringify({
           mode: "fix",
@@ -267,16 +311,42 @@ describe("worker HTTP (fix mode)", () => {
           cloneId: validCloneId,
         }),
       })
-      const { argv } = echo(await events(response))
+      await events(response)
 
-      expect(valueOf(argv, "--tools")).toBe("Read,Grep,Glob,Edit,Write")
-      expect(valueOf(argv, "--allowedTools")).not.toContain("Bash")
+      expect(toolNames()).toContain("write_file")
+      expect(toolNames()).not.toContain("run_tests")
     } finally {
-      await new Promise((resolve) => {
-        other.closeAllConnections()
-        other.close(resolve)
-      })
+      await other.close()
     }
+  })
+
+  it("a tool outside the mode's list is refused, shown to the model and listed in denials (triage cannot write)", async () => {
+    const list = await events(
+      await post("/run", { mode: "triage", prompt: "edit it" }),
+    )
+    // the scripted model asks for write_file in triage
+    const result = list.at(-1) as Extract<AgentEvent, { kind: "result" }>
+
+    expect(result).toMatchObject({ ok: true, denials: ["write_file"] })
+    expect(existsSync(join(repo, "new.txt"))).toBe(false)
+    expect(JSON.stringify(lastRequest().messages)).toContain(
+      "tool not available",
+    )
+  })
+
+  it("a sensitive file (.env) cannot be written even in fix mode", async () => {
+    await events(
+      await post("/run", {
+        mode: "fix",
+        prompt: "secret",
+        cloneId: validCloneId,
+      }),
+    )
+
+    expect(existsSync(join(workspaces, validCloneId, ".env"))).toBe(false)
+    expect(JSON.stringify(lastRequest().messages)).toContain(
+      "Access to this file is not allowed",
+    )
   })
 
   it("invalid or nonexistent cloneId -> 400", async () => {
@@ -340,17 +410,10 @@ describe("worker HTTP (fix mode)", () => {
   })
 
   it("without workspacesDir configured -> 400", async () => {
-    const other = createWorkerServer({
-      repoPath: repo,
-      maxBudgetUsd: 0.5,
-      timeoutMs: 20_000,
-      claudeBin: createFakeClaude(directory),
-    })
-    await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve))
+    const other = await otherServer({})
 
     try {
-      const url = `http://127.0.0.1:${(other.address() as AddressInfo).port}/run`
-      const response = await fetch(url, {
+      const response = await fetch(other.url, {
         method: "POST",
         body: JSON.stringify({
           mode: "fix",
@@ -361,10 +424,7 @@ describe("worker HTTP (fix mode)", () => {
 
       expect(response.status).toBe(400)
     } finally {
-      await new Promise((resolve) => {
-        other.closeAllConnections()
-        other.close(resolve)
-      })
+      await other.close()
     }
   })
 
@@ -401,31 +461,38 @@ describe("worker HTTP (fix mode)", () => {
   })
 
   it("maxBudgetUsd in fix can only lower", async () => {
-    expect(
-      valueOf(
-        (
-          await argvOf({
-            mode: "fix",
-            prompt: "x",
-            cloneId: validCloneId,
-            maxBudgetUsd: 100,
-          })
-        ).argv,
-        "--max-budget-usd",
-      ),
-    ).toBe("0.5")
-    expect(
-      valueOf(
-        (
-          await argvOf({
-            mode: "fix",
-            prompt: "x",
-            cloneId: validCloneId,
-            maxBudgetUsd: 0.2,
-          })
-        ).argv,
-        "--max-budget-usd",
-      ),
-    ).toBe("0.2")
+    const turns = async (maxBudgetUsd: number) => {
+      const before = provider.requests.length
+      await events(
+        await post("/run", {
+          mode: "fix",
+          prompt: "spend",
+          cloneId: validCloneId,
+          maxBudgetUsd,
+        }),
+      )
+
+      return provider.requests.length - before
+    }
+
+    expect(await turns(100)).toBe(3) // capped by the worker at 0.5
+    expect(await turns(0.2)).toBe(1)
+  })
+
+  it("fix never resumes or stores a session", async () => {
+    const id = "33333333-3333-4333-8333-333333333333"
+    await events(
+      await post("/run", {
+        mode: "fix",
+        prompt: "x",
+        cloneId: validCloneId,
+        resumeId: id,
+      }),
+    )
+
+    expect(lastRequest().messages).toHaveLength(1)
+    expect(existsSync(join(directory, "data", "sessions", `${id}.json`))).toBe(
+      false,
+    )
   })
 })

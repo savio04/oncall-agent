@@ -31,10 +31,12 @@ describe("parseEnv", () => {
 
   it("treats an empty variable as missing", () => {
     const config = parseEnv({
-      ANTHROPIC_API_KEY: "",
+      LLM_API_KEY: "",
+      LLM_INPUT_PRICE_PER_MTOK_USD: "",
       MAX_BUDGET_PER_REQUEST_USD: "",
     })
-    expect(config.ANTHROPIC_API_KEY).toBeUndefined()
+    expect(config.LLM_API_KEY).toBeUndefined()
+    expect(config.LLM_INPUT_PRICE_PER_MTOK_USD).toBeUndefined()
     expect(config.MAX_BUDGET_PER_REQUEST_USD).toBe(0.5)
   })
 
@@ -47,6 +49,45 @@ describe("parseEnv", () => {
     )
     expect(() => parseEnv({ GITHUB_REPO: "just-a-name" })).toThrow(
       /owner\/repository/,
+    )
+  })
+})
+
+describe("LLM_*", () => {
+  it("are all optional (each process validates what it uses); WORKER_DATA_DIR defaults to /data", () => {
+    const config = parseEnv({})
+    expect(config.LLM_PROVIDER).toBeUndefined()
+    expect(config.LLM_MODEL).toBeUndefined()
+    expect(config.LLM_BASE_URL).toBeUndefined()
+    expect(config.WORKER_DATA_DIR).toBe("/data")
+  })
+
+  it("reads provider, key, model, prices and base URL", () => {
+    const config = parseEnv({
+      LLM_PROVIDER: "anthropic",
+      LLM_API_KEY: "k",
+      LLM_MODEL: "m",
+      LLM_INPUT_PRICE_PER_MTOK_USD: "3",
+      LLM_OUTPUT_PRICE_PER_MTOK_USD: "15.5",
+      LLM_BASE_URL: "http://localhost:1",
+      WORKER_DATA_DIR: "/d",
+    })
+    expect(config.LLM_PROVIDER).toBe("anthropic")
+    expect(config.LLM_INPUT_PRICE_PER_MTOK_USD).toBe(3)
+    expect(config.LLM_OUTPUT_PRICE_PER_MTOK_USD).toBe(15.5)
+    expect(config.LLM_BASE_URL).toBe("http://localhost:1")
+    expect(config.WORKER_DATA_DIR).toBe("/d")
+  })
+
+  it("rejects an unknown provider and a negative or malformed price", () => {
+    expect(() => parseEnv({ LLM_PROVIDER: "gemini" })).toThrow(
+      /Invalid configuration/,
+    )
+    expect(() => parseEnv({ LLM_INPUT_PRICE_PER_MTOK_USD: "-1" })).toThrow(
+      /Invalid configuration/,
+    )
+    expect(() => parseEnv({ LLM_OUTPUT_PRICE_PER_MTOK_USD: "abc" })).toThrow(
+      /Invalid configuration/,
     )
   })
 })

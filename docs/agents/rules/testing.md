@@ -18,7 +18,7 @@
 - Cover the happy path, every error code, and the edges (budget exactly at the limit, stale hash, busy run).
 
 ## Integration tests
-- Real HTTP servers (worker, logs-mcp), real git repos, a fake `claude` binary, a simulated GitHub. No real Telegram, Anthropic or GitHub calls.
+- Real HTTP servers (worker, logs-mcp), real git repos, a fake `LlmProvider` / local fake provider HTTP server (via `LLM_BASE_URL`), a simulated GitHub. No real Telegram, OpenAI, Anthropic or GitHub calls.
 - `install.integration-spec.ts` runs the real `install.sh` with fake `curl`/`docker` on PATH.
 - Files run sequentially (ports); each test cleans up its temp dirs.
 

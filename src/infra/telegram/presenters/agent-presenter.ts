@@ -19,6 +19,12 @@ function failureText(error?: string): string | null {
       return "Demorei demais e interrompi. Tente uma pergunta mais específica."
     case "error_max_budget_usd":
       return "Parei por limite de custo desta pergunta. Tente algo mais específico ou use /novo."
+    case "LLM_AUTH_FAILED":
+      return "O provedor de IA recusou a chave (inválida, sem saldo ou sem acesso ao modelo). Confira LLM_API_KEY e LLM_MODEL no .env."
+    case "LLM_RATE_LIMITED":
+      return "O provedor de IA limitou o uso (limite de requisições ou de saldo). Tente de novo em instantes."
+    case "LLM_REQUEST_REJECTED":
+      return "O provedor de IA recusou o pedido (modelo inexistente ou parâmetro inválido). Confira LLM_MODEL no .env."
     default:
       return "Não consegui concluir. Tente de novo; se persistir, use /novo."
   }

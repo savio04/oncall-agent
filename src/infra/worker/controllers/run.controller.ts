@@ -7,7 +7,11 @@ import { fixPolicy } from "@/domain/agent/application/services/fix-policy"
 import { triagePolicy } from "@/domain/agent/application/services/triage-policy"
 import { Policy } from "@/domain/agent/application/services/tool-policy"
 
-import { runClaude } from "../claude-cli-runner"
+import { AgentLoop } from "@/domain/agent/application/services/agent-loop"
+
+import { FileSessionHistoryStore } from "../session-history-store"
+import { createToolRegistry } from "../tools/create-tool-registry"
+import { mcpLogsCaller } from "../tools/logs-tools"
 import { runSchema } from "../schemas"
 import { WorkerOptions } from "../worker-options"
 import { sendJson, WorkerContext } from "./context"
@@ -35,6 +39,7 @@ function workspaceCwd(
 export class RunController extends BaseController {
   private readonly fix: Policy | undefined
   private readonly maxConcurrent: number
+  private readonly loop: AgentLoop
 
   constructor(
     private readonly options: WorkerOptions,
@@ -42,6 +47,17 @@ export class RunController extends BaseController {
   ) {
     super()
     this.maxConcurrent = options.maxConcurrent ?? 2
+    this.loop = new AgentLoop(
+      options.provider,
+      new FileSessionHistoryStore(options.dataDir),
+      {
+        prices: options.prices,
+        ...(options.maxTurns ? { maxTurns: options.maxTurns } : {}),
+        ...(options.maxOutputTokens
+          ? { maxOutputTokens: options.maxOutputTokens }
+          : {}),
+      },
+    )
     // Validated at startup: a dangerous test command takes the worker down
     // instead of silently applying.
     this.fix = options.workspacesDir
@@ -86,7 +102,7 @@ export class RunController extends BaseController {
     const runId = randomUUID()
     const abort = new AbortController()
     this.runs.set(runId, abort)
-    // Client left mid-run: kill claude (avoids an orphan process spending API).
+    // Client left mid-run: stop the loop (avoids a run spending API for nobody).
     response.on("close", () => abort.abort())
     response.writeHead(200, {
       "Content-Type": "application/x-ndjson",
@@ -96,24 +112,30 @@ export class RunController extends BaseController {
     response.flushHeaders()
 
     try {
-      for await (const event of runClaude({
-        prompt: input.prompt,
+      const registry = createToolRegistry({
         policy,
-        cwd,
-        ...(input.resumeId ? { resumeId: input.resumeId } : {}),
+        root: cwd,
+        callLogsTool: mcpLogsCaller(
+          this.options.logsMcpUrl ?? "http://logs-mcp:8081/mcp",
+        ),
+        ...(this.options.testTimeoutMs
+          ? { testTimeoutMs: this.options.testTimeoutMs }
+          : {}),
+      })
+
+      for await (const event of this.loop.run({
+        mode: input.mode,
+        prompt: input.prompt,
+        registry,
+        ...(input.mode === "triage" && input.resumeId
+          ? { resumeId: input.resumeId }
+          : {}),
+        persist: input.mode === "triage",
         maxBudgetUsd: Math.min(
           this.options.maxBudgetUsd,
           input.maxBudgetUsd ?? this.options.maxBudgetUsd,
         ),
         timeoutMs: this.options.timeoutMs,
-        ...(this.options.logsMcpUrl
-          ? { logsMcpUrl: this.options.logsMcpUrl }
-          : {}),
-        ...(this.options.model ? { model: this.options.model } : {}),
-        ...(this.options.apiKey ? { apiKey: this.options.apiKey } : {}),
-        ...(this.options.claudeBin
-          ? { claudeBin: this.options.claudeBin }
-          : {}),
         signal: abort.signal,
       })) {
         if (!response.writableEnded) {

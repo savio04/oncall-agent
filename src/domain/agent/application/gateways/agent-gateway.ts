@@ -4,7 +4,7 @@ export interface AgentRunRequest {
   mode: AgentMode
   prompt: string
   maxBudgetUsd: number
-  /** Claude session to resume (triage only). */
+  /** Stored session to resume (triage only). */
   resumeSessionId?: string
   /** Fix mode: id of the workspace (clone) the agent may edit. */
   workspaceId?: string
@@ -34,7 +34,7 @@ export type AgentRunStart =
   | { status: "busy" }
   | { status: "unavailable" }
 
-/** Port to the isolated worker that runs `claude -p`. */
+/** Port to the isolated worker that runs the agent loop. */
 export abstract class AgentGateway {
   abstract start(
     request: AgentRunRequest,

@@ -17,7 +17,7 @@ import { StartNewSessionUseCase } from "@/domain/agent/application/use-cases/sta
 import { HttpAgentGateway } from "@/infra/worker/http-agent-gateway"
 import { createWorkerServer } from "@/infra/worker/server"
 
-import { createFakeClaude } from "../helpers/fake-claude"
+import { FakeLlmProvider, fakePrices } from "../helpers/fake-llm-provider"
 import { InMemorySessionRepository } from "../repositories/in-memory-session-repository"
 import { InMemorySpendRepository } from "../repositories/in-memory-spend-repository"
 
@@ -27,15 +27,19 @@ let url: string
 let sessions: InMemorySessionRepository
 let spend: InMemorySpendRepository
 let runCalls = 0
+let provider: FakeLlmProvider
 
 beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), "oncall-agent-run-"))
   mkdirSync(join(directory, "repo"))
+  provider = new FakeLlmProvider()
   server = createWorkerServer({
     repoPath: join(directory, "repo"),
+    provider,
+    prices: fakePrices,
+    dataDir: join(directory, "data"),
     maxBudgetUsd: 0.5,
     timeoutMs: 20_000,
-    claudeBin: createFakeClaude(directory),
     maxConcurrent: 3,
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
@@ -54,6 +58,7 @@ beforeEach(() => {
   sessions = new InMemorySessionRepository()
   spend = new InMemorySpendRepository()
   runCalls = 0
+  provider.requests.length = 0
 })
 
 const limits = { maxPerRequestUsd: 0.5, maxPerDayUsd: 5 }
@@ -97,10 +102,7 @@ const collect = async (generator: AsyncGenerator<RunEvent>) => {
 
   return events
 }
-const echo = (events: RunEvent[]) =>
-  JSON.parse(
-    (events.find((event) => event.kind === "text") as { text: string }).text,
-  ) as { argv: string[]; prompt: string }
+const lastRequest = () => provider.requests.at(-1)!
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 describe("triage", () => {
@@ -115,7 +117,9 @@ describe("triage", () => {
       "text",
       "result",
     ])
-    expect(echo(events).prompt).toBe("what happened?")
+    expect(lastRequest().messages).toEqual([
+      { role: "user", text: "what happened?" },
+    ])
     expect((await sessions.find(1, 0))?.claudeSessionId).toMatch(
       /^[0-9a-f-]{36}$/,
     )
@@ -126,26 +130,22 @@ describe("triage", () => {
     const { triage, startNewSession } = build()
     await collect(triage.execute({ chatId: 1, threadId: 0, prompt: "first" }))
     const id = (await sessions.find(1, 0))!.claudeSessionId
-    const second = echo(
-      await collect(
-        triage.execute({ chatId: 1, threadId: 0, prompt: "second" }),
-      ),
-    ).argv
+    await collect(triage.execute({ chatId: 1, threadId: 0, prompt: "second" }))
 
-    expect(second[second.indexOf("--resume") + 1]).toBe(id)
+    expect(lastRequest().messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+    ])
+    expect((await sessions.find(1, 0))!.claudeSessionId).toBe(id)
 
     await startNewSession.execute({ chatId: 1, threadId: 0 })
 
     expect(await sessions.find(1, 0)).toBeNull()
 
-    const third = echo(
-      await collect(
-        triage.execute({ chatId: 1, threadId: 0, prompt: "third" }),
-      ),
-    ).argv
+    await collect(triage.execute({ chatId: 1, threadId: 0, prompt: "third" }))
 
-    expect(third).toContain("--session-id")
-    expect(third).not.toContain("--resume")
+    expect(lastRequest().messages).toHaveLength(1) // fresh conversation
     expect((await sessions.find(1, 0))!.claudeSessionId).not.toBe(id)
   })
 
@@ -185,13 +185,17 @@ describe("budget", () => {
 
   it("limits the call cap to what is left of the day", async () => {
     await spend.add(4.8, new Date())
-    const args = echo(
-      await collect(
-        build().triage.execute({ chatId: 1, threadId: 0, prompt: "x" }),
-      ),
-    ).argv
+    // each model turn costs US$ 0.2 and the cap is what is left (0.2): one turn
+    const events = await collect(
+      build().triage.execute({ chatId: 1, threadId: 0, prompt: "spend" }),
+    )
 
-    expect(Number(args[args.indexOf("--max-budget-usd") + 1])).toBeCloseTo(0.2)
+    expect(events.at(-1)).toMatchObject({
+      kind: "result",
+      ok: false,
+      error: "error_max_budget_usd",
+    })
+    expect(provider.requests.length).toBeLessThan(3) // not the 0.5 of the worker cap
   })
 })
 

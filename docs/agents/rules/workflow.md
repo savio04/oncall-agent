@@ -10,7 +10,7 @@ Specs live in `../.specs/` (outside this repo): `features/m1-prototipo/` (requir
 - Small, focused changes; behavior-preserving unless the spec says otherwise.
 - If the spec is wrong, ambiguous, or the code must deviate: **stop and tell the user**. Don't silently diverge.
 - New feature with no spec: ask for one (or propose a short one) before anything non-trivial.
-- Spending real Claude usage (calling the real `claude`) needs the user's OK first.
+- Spending real LLM usage (calling the real OpenAI/Anthropic API) needs the user's OK first.
 
 ## After coding
 - Run the gate in `testing.md` and report the real output.

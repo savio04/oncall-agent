@@ -15,5 +15,5 @@ No ORM, no query builder. `node:sqlite` (`DatabaseSync`), only inside `infra/dat
 - Timestamps are stored as ISO strings or epoch ms from the injected `"Clock"`, never `Date.now()` inside SQL logic.
 
 ## Data to treat carefully
-- Pairing codes are one-time; sessions hold claude session ids; proposals hold the diff and `diffHash`; audit is append-only. None of these store secrets or unmasked log text.
+- Pairing codes are one-time; sessions hold worker session ids (uuid of the history file in `WORKER_DATA_DIR`); proposals hold the diff and `diffHash`; audit is append-only. None of these store secrets or unmasked log text.
 - Keep migrations backward compatible with the previous app version (add before use, remove after).

@@ -26,6 +26,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 # writable folders (they become volumes in compose); the rest of the filesystem stays read-only
+# /data: bot database (bot) or session histories (worker); each service mounts its own volume there
 RUN mkdir -p /data /workspaces && chown node:node /data /workspaces
 USER node
 
@@ -41,9 +42,5 @@ USER node
 CMD ["node", "dist/main/bot.js"]
 
 FROM base AS worker
-USER root
-# version tested in the spike (T1); no GitHub or Telegram token in this image
-RUN npm install -g @anthropic-ai/claude-code@2.1.340
-USER node
-ENV HOME=/home/node
+# no extra tooling: the agent loop talks to the LLM provider over plain HTTPS; no GitHub or Telegram token here
 CMD ["node", "dist/main/worker.js"]

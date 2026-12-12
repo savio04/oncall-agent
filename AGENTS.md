@@ -1,6 +1,6 @@
 # oncall-agent
 
-A Telegram bot that puts a headless Claude Code (`claude -p`) on a server so the owner can investigate production bugs and ship simple fixes from a phone. Three processes with separate powers: **bot** (trusted: Telegram, GitHub, SQLite), **worker** (runs `claude -p`, holds the Anthropic key), **logs-mcp** (the agent's only door to the logs; masks them).
+A Telegram bot that puts an LLM agent (OpenAI or Anthropic, direct HTTP API, no CLI) on a server so the owner can investigate production bugs and ship simple fixes from a phone. Three processes with separate powers: **bot** (trusted: Telegram, GitHub, SQLite), **worker** (own agent loop over the `LlmProvider` port, holds the LLM key), **logs-mcp** (the agent's only door to the logs; masks them).
 
 ## Stack
 Node 26 · TypeScript (strict, CommonJS) · grammy · `node:sqlite` · tsyringe · Zod · pino · `@octokit/rest` · MCP SDK · tsup · Vitest
@@ -36,7 +36,8 @@ Dependency direction: `infra -> domain -> core`. `domain/` never imports `infra/
 
 ## Non-negotiables
 
-- **The worker has no GitHub or Telegram token; the bot has no Anthropic key.** Each compose service gets only the variables it uses.
+- **The worker has no GitHub or Telegram token; the bot has no LLM key (`LLM_API_KEY`).** Each compose service gets only the variables it uses.
+- **The worker's tools are an allow-list per mode** (triage: read-only; fix: + `edit_file`/`write_file`/`run_tests`), confined to the repo/clone root; a call outside the list is refused and recorded as a denial.
 - **All log text is masked before it reaches the model** (tokens, JWTs, e-mails, CPF/CNPJ, `user:pass@`, `Authorization`). The agent reads logs only through logs-mcp.
 - **Writes happen only in an isolated clone -> diff -> owner approval -> PR.** Triage is read-only. The repository is mounted `:ro`.
 - **Approval is bound to `proposalId` + `diffHash`.** A stale or already-used button has no effect.
@@ -62,7 +63,7 @@ Load the relevant rule file before writing code:
 | SQLite, migrations, repositories | [`docs/agents/rules/database.md`](docs/agents/rules/database.md) |
 | Tokens, masking, isolation, approval, secrets | [`docs/agents/rules/security.md`](docs/agents/rules/security.md) |
 | Writing tests, deciding if work is done | [`docs/agents/rules/testing.md`](docs/agents/rules/testing.md) |
-| Env vars | `src/infra/env/env.ts` + `.env.example` |
+| Env vars (`LLM_*`, prices, budgets) | `src/infra/env/env.ts` + `.env.example` |
 | Docker, install | `docker/Dockerfile`, `docker-compose.yaml`, `install.sh` |
 
 Specs live outside this repo:

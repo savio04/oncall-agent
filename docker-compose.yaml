@@ -1,6 +1,6 @@
 # oncall-agent: three services with separate powers.
-#   bot      trusted: Telegram + GitHub, database, audit. Has no Anthropic key.
-#   worker   the agent (claude -p): only the Anthropic key. No GitHub or Telegram token.
+#   bot      trusted: Telegram + GitHub, database, audit. Has no LLM key.
+#   worker   the agent (direct OpenAI/Anthropic API loop): only the LLM key. No GitHub or Telegram token.
 #   logs-mcp the agent's only door to the logs; masks personal data. No internet access.
 # No port is published on the host.
 name: oncall-agent
@@ -33,22 +33,27 @@ services:
     <<: *hardened
     build: { context: ., dockerfile: docker/Dockerfile, target: worker }
     environment:
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
+      LLM_PROVIDER: ${LLM_PROVIDER:?set LLM_PROVIDER in .env (openai or anthropic)}
+      LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env}
+      LLM_MODEL: ${LLM_MODEL:?set LLM_MODEL in .env}
+      LLM_INPUT_PRICE_PER_MTOK_USD: ${LLM_INPUT_PRICE_PER_MTOK_USD:?set LLM_INPUT_PRICE_PER_MTOK_USD in .env}
+      LLM_OUTPUT_PRICE_PER_MTOK_USD: ${LLM_OUTPUT_PRICE_PER_MTOK_USD:?set LLM_OUTPUT_PRICE_PER_MTOK_USD in .env}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      WORKER_DATA_DIR: /data
       REPO_PATH: /repo
       LOGS_MCP_URL: http://logs-mcp:8081/mcp
       WORKER_PORT: "8080"
       MAX_BUDGET_PER_REQUEST_USD: ${MAX_BUDGET_PER_REQUEST_USD:-0.5}
       REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-300000}
-      CLAUDE_MODEL: ${CLAUDE_MODEL:-}
       WORKSPACES_DIR: /workspaces
       # optional and risky: lets the agent run THIS command in the clone; the repository's tests are code the
-      # agent may have changed, and they run here, where ANTHROPIC_API_KEY lives. Leave empty unless you accept it.
+      # agent may have changed, and they run here, where LLM_API_KEY lives. Leave empty unless you accept it.
       TEST_COMMAND: ${TEST_COMMAND:-}
     volumes:
       - ${REPO_HOST_PATH:?set REPO_HOST_PATH in .env}:/repo:ro
-      - claude-home:/home/node          # claude sessions (--resume) survive restarts
+      - worker-data:/data               # session histories (triage resume) survive restarts
       - workspaces:/workspaces          # fix clones
-    networks: [internal, external]      # external: only to reach Anthropic
+    networks: [internal, external]      # external: only to reach the LLM provider
     depends_on:
       logs-mcp: { condition: service_healthy }
     healthcheck:
@@ -88,4 +93,4 @@ networks:
 volumes:
   data:
   workspaces:
-  claude-home:
+  worker-data:

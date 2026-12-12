@@ -3,7 +3,7 @@ import { BaseController } from "@/core/base-controller"
 import { cancelSchema } from "../schemas"
 import { sendJson, WorkerContext } from "./context"
 
-/** POST /cancel {runId}: aborts the claude process of a run. */
+/** POST /cancel {runId}: aborts the agent loop of a run. */
 export class CancelController extends BaseController {
   constructor(private readonly runs: Map<string, AbortController>) {
     super()

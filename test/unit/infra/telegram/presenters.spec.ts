@@ -73,6 +73,9 @@ describe("AgentPresenter", () => {
     expect(failed("timeout")?.text).toContain("Demorei demais")
     expect(failed("error_max_budget_usd")?.text).toContain("limite de custo")
     expect(failed("boom")?.text).toContain("Não consegui concluir")
+    expect(failed("LLM_AUTH_FAILED")?.text).toContain("LLM_API_KEY")
+    expect(failed("LLM_RATE_LIMITED")?.text).toContain("limitou o uso")
+    expect(failed("LLM_REQUEST_REJECTED")?.text).toContain("LLM_MODEL")
     expect(failed("boom")?.failure).toContain("boom")
   })
 

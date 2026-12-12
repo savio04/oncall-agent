@@ -1,19 +1,20 @@
 # Manual checklist (clean VPS)
 
 Do this in order, on a VPS with nothing from oncall-agent installed. Tick each item and note what went wrong.
-Items marked **(spends usage)** call the real Claude: confirm first that spending is OK.
+Items marked **(spends usage)** call the real LLM provider: confirm first that spending is OK.
 
 ## 0. Prerequisites
 - [ ] Docker + compose plugin installed; your user in the `docker` group (`sudo usermod -aG docker $USER`, log out and in).
 - [ ] The project's repository cloned on the VPS (`REPO_HOST_PATH`) and a logs folder (`LOGS_HOST_DIR`).
-- [ ] Bot created with @BotFather; Anthropic key; (optional) fine-grained GitHub token for that repository only, with *Contents: write*, *Pull requests: write* and, for deploy, *Actions: write*.
+- [ ] Bot created with @BotFather; an API key from OpenAI or Anthropic, plus the model id and its prices (USD per million tokens) from the provider's pricing page; (optional) fine-grained GitHub token for that repository only, with *Contents: write*, *Pull requests: write* and, for deploy, *Actions: write*.
 - [ ] On GitHub: protected base branch, and a deploy workflow with a `workflow_dispatch` trigger (`DEPLOY_WORKFLOW=deploy.yml`).
 
 ## 1. Install (goal: 10 min or less)
 - [ ] Time it: `./install.sh` until the pairing code shows up: ____ min.
 - [ ] `.env` has permission `-rw-------`; no key appears in `ps aux` during the install.
+- [ ] Provider step: the installer asks `1) OpenAI  2) Anthropic`, then key, model (suggestion shown) and both prices; a wrong key aborts naming the provider and writes nothing; a missing/zero price is rejected.
 - [ ] Run `./install.sh` again: it asks nothing and does not change the owner.
-- [ ] First compose build succeeds. Check that the worker, with `read_only: true`, can write what `claude` needs (`docker compose logs worker`); if not, open only the necessary path.
+- [ ] First compose build succeeds. Check that the worker, with `read_only: true`, can write its session histories to `/data` (`worker-data` volume, uid 1000) and its clones to `/workspaces` (`docker compose logs worker`); if not, open only the necessary path.
 
 ## 2. Pairing and access
 - [ ] `/start <code>` in a private chat: "Pareado!".
@@ -23,10 +24,11 @@ Items marked **(spends usage)** call the real Claude: confirm first that spendin
 ## 3. Triage **(spends usage)**
 - [ ] 5 real bugs from your project, asked in plain language. For each, note: right cause? (Y/N) ____ . Goal: at least 3 right.
 - [ ] `/novo`, `/cancelar` (during a long answer) and `/status` work.
+- [ ] The cost shown in `/status` is plausible for the token usage (it is computed from `LLM_*_PRICE_PER_MTOK_USD`); the worker refuses to start if a price is missing.
 - [ ] Exceeding the daily limit refuses the request with a notice (use `MAX_BUDGET_PER_DAY_USD=0.01`).
 
 ## 4. Fix -> PR -> deploy -> rollback **(spends usage)**
-- [ ] **First**: validate with the real `claude` the syntax of the fix-mode permission rules (STATE T29): `Edit(.git/**)`/`Write(...)` denied; `Bash(<exact command>)` without prefix matching; Bash outside the rule denied under `-p`.
+- [ ] **First**: validate fix-mode tool confinement with the real provider: `edit_file`/`write_file` on `.git/**`, `.env` and paths outside the clone (including via symlink) are refused; `run_tests` runs exactly `TEST_COMMAND` and nothing else; a tool outside the mode's allow-list is refused and shows up as a denial.
 - [ ] Ask for a fix with `/corrigir <description>`; the proposal shows summary, files, warnings and diff, with Aprovar / Recusar / Ajustar.
 - [ ] Approve: PR opened on GitHub from an `oncall/<slug>` branch; the **Publicar** button appears; a double tap duplicates nothing.
 - [ ] Publish: merges only with green checks (with branch protection it must refuse if a check is missing); the deploy is followed to the end.
@@ -41,5 +43,5 @@ Items marked **(spends usage)** call the real Claude: confirm first that spendin
 
 ## Known gaps
 - The `TEST_COMMAND` result does not yet become `testsResult`.
-- `TEST_COMMAND` runs repository code with the Anthropic key in the environment: leave it empty or accept the risk.
+- `TEST_COMMAND` runs repository code with the LLM key in the environment: leave it empty or accept the risk.
 - logs-mcp with a Docker source needs the Docker socket (equivalent to root): prefer a file or `journalctl`.

@@ -20,7 +20,7 @@ let bin: string
 let project: string
 let log: string
 const telegramToken = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0"
-const anthropicKey = "sk-ant-secret-123"
+const llmKey = "sk-secret-llm-123"
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "oncall-agent-install-"))
@@ -72,7 +72,11 @@ const run = (variables: Record<string, string> = {}) =>
       HOME: directory,
       FAIL_ON: "",
       TELEGRAM_BOT_TOKEN: telegramToken,
-      ANTHROPIC_API_KEY: anthropicKey,
+      LLM_PROVIDER: "openai",
+      LLM_API_KEY: llmKey,
+      LLM_MODEL: "gpt-4.1",
+      LLM_INPUT_PRICE_PER_MTOK_USD: "2",
+      LLM_OUTPUT_PRICE_PER_MTOK_USD: "8",
       REPO_HOST_PATH: join(directory, "repo"),
       LOGS_HOST_DIR: join(directory, "logs"),
       ...variables,
@@ -91,7 +95,7 @@ describe("install.sh", () => {
       `TELEGRAM_BOT_TOKEN=${telegramToken}`,
     )
     expect(calls()).toContain("api.telegram.org/bot<token>/getMe")
-    expect(calls()).toContain("api.anthropic.com/v1/models")
+    expect(calls()).toContain("api.openai.com/v1/models")
     expect(calls()).toContain("docker compose up -d --build --wait")
     expect(calls()).toContain(
       "docker compose exec -T bot node dist/main/pair.js",
@@ -104,12 +108,12 @@ describe("install.sh", () => {
     const argv = readFileSync(`${log}.argv`, "utf8")
 
     expect(argv).not.toContain(telegramToken)
-    expect(argv).not.toContain(anthropicKey)
+    expect(argv).not.toContain(llmKey)
   })
 
   it.each([
     ["Telegram", telegramToken],
-    ["Anthropic", anthropicKey],
+    ["OpenAI", llmKey],
   ])(
     "invalid %s credential: aborts naming it, writes no .env, starts nothing",
     (name, failing) => {
@@ -125,7 +129,7 @@ describe("install.sh", () => {
   it("invalid on a re-run: does not overwrite the existing .env", () => {
     expect(run().status).toBe(0)
     const before = readFileSync(envFile(), "utf8")
-    const result = run({ ANTHROPIC_API_KEY: "sk-new", FAIL_ON: "sk-new" })
+    const result = run({ LLM_API_KEY: "sk-new", FAIL_ON: "sk-new" })
 
     expect(result.status).not.toBe(0)
     expect(readFileSync(envFile(), "utf8")).toBe(before)
@@ -136,7 +140,11 @@ describe("install.sh", () => {
     writeFileSync(join(directory, "paired"), "")
     const result = run({
       TELEGRAM_BOT_TOKEN: "",
-      ANTHROPIC_API_KEY: "",
+      LLM_PROVIDER: "",
+      LLM_API_KEY: "",
+      LLM_MODEL: "",
+      LLM_INPUT_PRICE_PER_MTOK_USD: "",
+      LLM_OUTPUT_PRICE_PER_MTOK_USD: "",
       REPO_HOST_PATH: "",
       LOGS_HOST_DIR: "",
     })
@@ -144,14 +152,84 @@ describe("install.sh", () => {
     expect(result.status, result.stderr).toBe(0)
     expect(result.stdout).toContain("already has an owner")
     expect(result.stdout).not.toContain("/start")
-    expect(readFileSync(envFile(), "utf8")).toContain(
-      `ANTHROPIC_API_KEY=${anthropicKey}`,
-    )
+    expect(readFileSync(envFile(), "utf8")).toContain(`LLM_API_KEY=${llmKey}`)
+  })
+
+  it("openai flow: validates with Bearer on /v1/models and writes the LLM_* variables only", () => {
+    const result = run()
+    const written = readFileSync(envFile(), "utf8")
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(calls()).not.toContain("api.anthropic.com")
+    expect(written).toContain("LLM_PROVIDER=openai")
+    expect(written).toContain("LLM_MODEL=gpt-4.1")
+    expect(written).toContain("LLM_INPUT_PRICE_PER_MTOK_USD=2")
+    expect(written).toContain("LLM_OUTPUT_PRICE_PER_MTOK_USD=8")
+    expect(written).not.toMatch(/ANTHROPIC_API_KEY|CLAUDE_MODEL/)
+  })
+
+  it("anthropic flow: validates against the Anthropic API and accepts the option number", () => {
+    const result = run({
+      LLM_PROVIDER: "2",
+      LLM_MODEL: "claude-sonnet-5-5",
+      LLM_INPUT_PRICE_PER_MTOK_USD: "3.5",
+    })
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(calls()).toContain("api.anthropic.com/v1/models")
+    expect(calls()).not.toContain("api.openai.com")
+    expect(readFileSync(envFile(), "utf8")).toContain("LLM_PROVIDER=anthropic")
+  })
+
+  it("invalid provider: aborts before any call and writes nothing", () => {
+    const result = run({ LLM_PROVIDER: "gemini" })
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("LLM_PROVIDER")
+    expect(existsSync(envFile())).toBe(false)
+    expect(calls()).toBe("")
+  })
+
+  it.each([
+    ["missing", "", "LLM_INPUT_PRICE_PER_MTOK_USD"],
+    ["zero", "0", "LLM_INPUT_PRICE_PER_MTOK_USD"],
+    ["not a number", "abc", "LLM_INPUT_PRICE_PER_MTOK_USD"],
+    ["negative", "-1", "LLM_INPUT_PRICE_PER_MTOK_USD"],
+  ])(
+    "%s price: aborts before any call and writes nothing",
+    (_n, price, name) => {
+      const result = run({ [name]: price })
+
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain(name)
+      expect(existsSync(envFile())).toBe(false)
+      expect(calls()).toBe("")
+    },
+  )
+
+  it("missing model in non-interactive mode: aborts naming LLM_MODEL", () => {
+    const result = run({ LLM_MODEL: "" })
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("LLM_MODEL")
+    expect(existsSync(envFile())).toBe(false)
+  })
+
+  it("bad LLM key aborts naming the provider and writes nothing", () => {
+    const result = run({
+      LLM_PROVIDER: "anthropic",
+      FAIL_ON: llmKey,
+    })
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("Anthropic")
+    expect(existsSync(envFile())).toBe(false)
+    expect(calls()).not.toContain("docker compose up")
   })
 
   it("rejects missing folders and line breaks in secrets before any call", () => {
     expect(run({ REPO_HOST_PATH: "/does/not/exist" }).status).not.toBe(0)
-    expect(run({ ANTHROPIC_API_KEY: "a\nb" }).status).not.toBe(0)
+    expect(run({ LLM_API_KEY: "a\nb" }).status).not.toBe(0)
     expect(calls()).toBe("")
   })
 

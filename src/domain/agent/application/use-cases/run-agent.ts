@@ -37,7 +37,7 @@ export interface RunAgentUseCaseRequest {
 /**
  * Runs the agent for one (chat, thread): one run at a time per thread, spend
  * recorded on every result, budget refusal before touching the worker. Only
- * triage resumes (and saves) the thread's Claude session; fix always starts
+ * triage resumes (and saves) the thread's session; fix always starts
  * from scratch.
  */
 @injectable()

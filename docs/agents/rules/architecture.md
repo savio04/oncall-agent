@@ -6,13 +6,19 @@ Layered, DDD-inspired, ports and adapters. Dependency direction: **`infra -> dom
 
 | Process | Entry | Holds | Never has |
 |---|---|---|---|
-| bot | `main/bot.ts` | Telegram token, GitHub token, SQLite, audit | Anthropic key |
-| worker | `main/worker.ts` | Anthropic key, `claude -p` runner, HTTP API | GitHub/Telegram tokens, git push |
+| bot | `main/bot.ts` | Telegram token, GitHub token, SQLite, audit | LLM key |
+| worker | `main/worker.ts` | LLM key, agent loop (`AgentLoop` + `LlmProvider` adapters + tools), HTTP API | GitHub/Telegram tokens, git push |
 | logs-mcp | `main/logs-mcp.ts` | read-only logs, masking | any secret, internet |
 
 `main/pair.ts` is a CLI run inside the bot container (`docker compose exec bot node dist/main/pair.js`): it creates a pairing code or reports the owner already exists.
 
-The bot talks to the worker over HTTP (`infra/worker/http-agent-gateway.ts` implements the `AgentGateway` port). The worker's agent reads logs only via the logs-mcp MCP server.
+The bot talks to the worker over HTTP (`infra/worker/http-agent-gateway.ts` implements the `AgentGateway` port). The worker's agent reads logs only via the logs-mcp MCP server (`search_logs`, `error_summary` tools).
+
+## Worker: provider-based agent loop
+- Port `LlmProvider` (`domain/agent/application/gateways/llm-provider.ts`): `complete({system, messages, tools, maxOutputTokens, signal})` returns text, tool calls, token usage and stop reason. Adapters `infra/worker/providers/{openai,anthropic}-provider.ts` use plain `fetch` (no SDK); selected by `LLM_PROVIDER`.
+- `domain/agent/application/services/agent-loop.ts` orchestrates: turn cap, cost = usage x `LLM_INPUT/OUTPUT_PRICE_PER_MTOK_USD` (no built-in price table; the worker refuses to start without them), per-request budget, timeout, cancel.
+- Tools (`infra/worker/tools/`) follow a per-mode **allow-list**: triage `read_file`, `grep`, `glob`, `search_logs`, `error_summary`; fix adds `edit_file`, `write_file` and `run_tests` (only with `TEST_COMMAND`). Anything else is refused and recorded in `denials`. Paths are confined (realpath) to the repo or clone; `.git` and sensitive files are refused.
+- Session histories: JSON files in `WORKER_DATA_DIR` (`/data`, volume `worker-data`). Only triage resumes.
 
 ## Layers
 ```
@@ -41,7 +47,7 @@ Cross-module imports inside `domain/` are allowed only for entities, repository/
 - **Config:** `infra/env/env.ts` (Zod) is the only reader of `process.env`; use-cases get config through injected tokens (`"BudgetLimits"`).
 
 ## Critical flows
-1. **Triage:** owner message -> `AskTriage` (budget check, busy check, resume session) -> worker runs `claude -p` read-only with logs-mcp -> streamed events -> spend recorded on every result.
+1. **Triage:** owner message -> `AskTriage` (budget check, busy check, resume session) -> worker runs the agent loop with the triage tool allow-list (read-only, logs via logs-mcp) -> streamed events -> spend recorded on every result.
 2. **Fix:** `/corrigir` -> `RequestFix` clones the repo into `WORKSPACES_DIR` -> worker edits only that clone -> diff + sensitive-file guard -> proposal with buttons `<action>:<id12>:<hash16>`.
 3. **Approve:** full diff-hash recheck -> base check -> commit -> push -> PR -> `pr_open` + audit.
 4. **Publish/rollback:** merge locked to the reviewed sha (respects protection) -> dispatch `DEPLOY_WORKFLOW` -> watch run; rollback re-runs a previous successful run.

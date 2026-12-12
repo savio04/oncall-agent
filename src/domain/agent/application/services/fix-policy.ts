@@ -7,12 +7,13 @@ import { Policy } from "./tool-policy"
  * Rule for the test command (it comes from operator configuration, never from
  * the caller): plain text only, such as `pnpm test`, `npm test` or
  * `go test ./...`. Rejects empty, surrounding spaces, line breaks and shell
- * metacharacters ; | & $ ` < > ( ) { } \ " ' * ? so the rule Bash(<command>)
- * allows exactly that command and nothing chained.
+ * metacharacters ; | & $ ` < > ( ) { } \ " ' * ? so the command is executed
+ * exactly as written, with no shell and nothing chained.
  */
 const forbidden = /[\n\r;|&$`<>(){}\\"'*?]/
 
-function validateCommand(command: string) {
+/** Validates the command and splits it into program + arguments. */
+export function parseTestCommand(command: string): string[] {
   if (
     command.trim() === "" ||
     command !== command.trim() ||
@@ -23,41 +24,32 @@ function validateCommand(command: string) {
       agentErrorCodes.invalidTestCommand,
     )
   }
+
+  return command.split(/\s+/)
 }
 
 /**
- * Defense in depth: the agent does not write to .git (hooks, config) nor to
- * .gitattributes. The bot also checks the clone's integrity after the run.
- * NOTE: the pattern syntax (Edit(...), Write(...), Bash(...)) comes from the
- * Claude Code documentation and has not yet been validated with the real claude.
+ * Fix policy: edits files; `run_tests` exists only with a test command.
+ * Writes to `.git` and `.gitattributes` are refused by the tools themselves
+ * (path guard); the bot also checks the clone's integrity after the run.
  */
-const denied = [
-  "Edit(.git/**)",
-  "Write(.git/**)",
-  "Edit(**/.git/**)",
-  "Write(**/.git/**)",
-  "Edit(.gitattributes)",
-  "Write(.gitattributes)",
-]
-
-/** Fix policy: edits files; Bash exists only with a test command, by exact match. */
 export function fixPolicy(testCommand?: string): Policy {
-  const base = ["Read", "Grep", "Glob", "Edit", "Write"]
-  const bash: string[] = []
+  const base = [
+    "read_file",
+    "grep",
+    "glob",
+    "search_logs",
+    "error_summary",
+    "edit_file",
+    "write_file",
+  ] as const
 
-  if (testCommand !== undefined) {
-    validateCommand(testCommand)
-    bash.push(`Bash(${testCommand})`)
+  if (testCommand === undefined) {
+    return { tools: base }
   }
 
   return {
-    tools: [...base, ...(bash.length > 0 ? ["Bash"] : [])],
-    allowedTools: [
-      ...base,
-      ...bash,
-      "mcp__logs__search_logs",
-      "mcp__logs__error_summary",
-    ],
-    disallowedTools: denied,
+    tools: [...base, "run_tests"],
+    testCommand: parseTestCommand(testCommand),
   }
 }

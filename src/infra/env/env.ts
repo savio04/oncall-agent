@@ -15,7 +15,21 @@ const logSource = z.discriminatedUnion("type", [
 const schema = z.object({
   // Secrets: each container receives only what it uses, so all are optional here.
   TELEGRAM_BOT_TOKEN: text,
-  ANTHROPIC_API_KEY: text,
+  // LLM (worker only): provider, key, model and prices are validated by the worker at startup.
+  LLM_PROVIDER: z.preprocess(empty, z.enum(["openai", "anthropic"]).optional()),
+  LLM_API_KEY: text,
+  LLM_MODEL: text,
+  LLM_INPUT_PRICE_PER_MTOK_USD: z.preprocess(
+    empty,
+    z.coerce.number().nonnegative().optional(),
+  ),
+  LLM_OUTPUT_PRICE_PER_MTOK_USD: z.preprocess(
+    empty,
+    z.coerce.number().nonnegative().optional(),
+  ),
+  LLM_BASE_URL: text,
+  // Where the worker keeps session histories.
+  WORKER_DATA_DIR: z.preprocess(empty, z.string().default("/data")),
   GITHUB_TOKEN: text,
   GITHUB_REPO: z.preprocess(
     empty,
@@ -53,7 +67,6 @@ const schema = z.object({
   ),
   LOGS_MCP_PORT: positiveNumber(8081),
   WORKER_PORT: positiveNumber(8080),
-  CLAUDE_MODEL: text,
   // JSON: {"app":{"type":"file","path":"/logs/app.log"},"web":{"type":"docker","container":"web"}}
   LOG_SOURCES: z.preprocess(
     (value) =>

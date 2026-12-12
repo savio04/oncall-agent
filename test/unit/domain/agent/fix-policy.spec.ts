@@ -1,43 +1,41 @@
 import { describe, expect, it } from "vitest"
 
 import { AppError } from "@/core/errors/app-error"
-import { fixPolicy } from "@/domain/agent/application/services/fix-policy"
+import {
+  fixPolicy,
+  parseTestCommand,
+} from "@/domain/agent/application/services/fix-policy"
 import { triagePolicy } from "@/domain/agent/application/services/triage-policy"
 
 describe("fixPolicy", () => {
-  it("without a test command: no Bash in any list", () => {
+  it("without a test command: edit tools but no run_tests", () => {
     const policy = fixPolicy()
 
-    expect(policy.tools).toEqual(["Read", "Grep", "Glob", "Edit", "Write"])
-    expect(policy.allowedTools.some((tool) => tool.startsWith("Bash"))).toBe(
-      false,
-    )
-    expect(policy.allowedTools).toEqual(
-      expect.arrayContaining([
-        "Edit",
-        "Write",
-        "mcp__logs__search_logs",
-        "mcp__logs__error_summary",
-      ]),
-    )
+    expect(policy.tools).toEqual([
+      "read_file",
+      "grep",
+      "glob",
+      "search_logs",
+      "error_summary",
+      "edit_file",
+      "write_file",
+    ])
+    expect(policy.testCommand).toBeUndefined()
   })
 
-  it("with a test command: Bash allowed only for the exact command, no wildcard", () => {
+  it("with a test command: run_tests runs exactly that command (program + args, no shell)", () => {
     const policy = fixPolicy("go test ./pkg")
 
-    expect(policy.tools).toContain("Bash")
-    expect(policy.allowedTools).toContain("Bash(go test ./pkg)")
-    expect(policy.allowedTools).not.toContain("Bash")
-    expect(
-      policy.allowedTools.filter((tool) => tool.startsWith("Bash")),
-    ).toHaveLength(1)
-    expect(policy.allowedTools.join(" ")).not.toContain("*")
+    expect(policy.tools).toContain("run_tests")
+    expect(policy.testCommand).toEqual(["go", "test", "./pkg"])
   })
 
   it("accepts simple commands", () => {
     for (const command of ["pnpm test", "npm test", "go test ./..."]) {
       expect(() => fixPolicy(command)).not.toThrow()
     }
+
+    expect(parseTestCommand("pnpm  test")).toEqual(["pnpm", "test"])
   })
 
   it("rejects empty, chained or metacharacter commands", () => {
@@ -74,30 +72,17 @@ describe("fixPolicy", () => {
       }
     }
   })
-
-  it("denies writes to .git and .gitattributes", () => {
-    expect(fixPolicy().disallowedTools).toEqual([
-      "Edit(.git/**)",
-      "Write(.git/**)",
-      "Edit(**/.git/**)",
-      "Write(**/.git/**)",
-      "Edit(.gitattributes)",
-      "Write(.gitattributes)",
-    ])
-    expect(fixPolicy("pnpm test").disallowedTools).toContain("Edit(.git/**)")
-  })
 })
 
 describe("triagePolicy", () => {
-  it("is read-only with the logs MCP by exact name", () => {
-    expect(triagePolicy.tools).toEqual(["Read", "Grep", "Glob"])
-    expect(triagePolicy.allowedTools).toEqual([
-      "Read",
-      "Grep",
-      "Glob",
-      "mcp__logs__search_logs",
-      "mcp__logs__error_summary",
+  it("is read-only: reading and logs tools only", () => {
+    expect(triagePolicy.tools).toEqual([
+      "read_file",
+      "grep",
+      "glob",
+      "search_logs",
+      "error_summary",
     ])
-    expect(triagePolicy.disallowedTools).toBeUndefined()
+    expect(triagePolicy.testCommand).toBeUndefined()
   })
 })

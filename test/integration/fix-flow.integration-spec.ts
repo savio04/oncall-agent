@@ -29,7 +29,7 @@ import { createWorkerServer } from "@/infra/worker/server"
 import { InMemoryProposalRepository } from "../repositories/in-memory-proposal-repository"
 import { InMemorySessionRepository } from "../repositories/in-memory-session-repository"
 import { InMemorySpendRepository } from "../repositories/in-memory-spend-repository"
-import { createFakeClaude } from "../helpers/fake-claude"
+import { FakeLlmProvider, fakePrices } from "../helpers/fake-llm-provider"
 import { FakeRecordAudit } from "../helpers/fake-record-audit"
 
 const environment = {
@@ -61,9 +61,11 @@ beforeAll(async () => {
   server = createWorkerServer({
     repoPath: repo,
     workspacesDir: work,
+    provider: new FakeLlmProvider(),
+    prices: fakePrices,
+    dataDir: join(directory, "data"),
     maxBudgetUsd: 0.5,
     timeoutMs: 20_000,
-    claudeBin: createFakeClaude(directory),
     maxConcurrent: 3,
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
@@ -132,7 +134,7 @@ const fixedOf = (events: FixEvent[]) =>
       event.kind === "fixed",
   )
 
-describe("fix end to end (fake claude)", () => {
+describe("fix end to end (scripted model)", () => {
   it("agent edits the clone, proposal with diff and buttons, Approve approves; the real repo does not change", async () => {
     const fixed = fixedOf(await fix("edit the file"))!
     expect(fixed).toBeDefined()
@@ -175,7 +177,7 @@ describe("fix end to end (fake claude)", () => {
     expect(workspaces().length).toBe(before)
   })
 
-  it("agent that touches .env: proposal refused and clone deleted", async () => {
+  it("agent that tries to write .env: the tool refuses, nothing changes, no clone left", async () => {
     const before = workspaces().length
     const fixed = fixedOf(await fix("secret"))!
     const result = await present.execute({
@@ -183,7 +185,7 @@ describe("fix end to end (fake claude)", () => {
       summary: fixed.summary,
       testsResult: "none",
     })
-    expect(result.kind).toBe("blocked")
+    expect(result).toEqual({ kind: "empty" })
     expect(workspaces().length).toBe(before)
   })
 

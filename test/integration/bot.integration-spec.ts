@@ -19,7 +19,7 @@ import { registerDatabase } from "@/infra/container/register-database"
 import { DeployGuard } from "@/domain/deploy/application/services/deploy-guard"
 import { createBot } from "@/infra/telegram/bot"
 import { createWorkerServer } from "@/infra/worker/server"
-import { createFakeClaude } from "../helpers/fake-claude"
+import { FakeLlmProvider, fakePrices } from "../helpers/fake-llm-provider"
 import { FakeCiGateway } from "../helpers/fake-ci-gateway"
 import { FakePullRequestGateway } from "../helpers/fake-pull-request-gateway"
 import { FakeWorkspaceManager } from "../helpers/fake-workspace-manager"
@@ -45,7 +45,9 @@ beforeAll(async () => {
     repoPath: join(directory, "repo"),
     maxBudgetUsd: 0.5,
     timeoutMs: 20_000,
-    claudeBin: createFakeClaude(directory),
+    provider: new FakeLlmProvider(),
+    prices: fakePrices,
+    dataDir: join(directory, "data"),
     maxConcurrent: 3,
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))

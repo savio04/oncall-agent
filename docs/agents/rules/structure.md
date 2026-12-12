@@ -11,7 +11,7 @@ oncall-agent/
 │       ├── container/             index.ts, register-<module>.ts (tsyringe)
 │       ├── database/sqlite/       index.ts, migrator.ts, migrations/, repositories/, mappers/
 │       ├── telegram/              bot.ts, routes.ts, controllers/, presenters/, middlewares/
-│       ├── worker/                server.ts, controllers/, claude-cli-runner.ts, http-agent-gateway.ts
+│       ├── worker/                server.ts, controllers/, providers/ (openai, anthropic), tools/, http-agent-gateway.ts
 │       ├── git/                   git-workspace-manager.ts
 │       ├── github/                octokit-*.ts
 │       ├── logs/                  log readers, mcp-server.ts
