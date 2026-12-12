@@ -1,245 +1,247 @@
 # oncall-agent
 
-A Telegram bot that puts a headless Claude Code (`claude -p`) on your server so you can investigate production bugs and ship simple fixes from your phone.
+> 🇧🇷 Português · 🇬🇧 [Read in English](README-en.md)
 
-1. **Triage (read-only):** ask in plain language ("what happened with checkout today?") and get the probable cause and the files involved. The agent can only read code and masked logs.
-2. **Fix with approval:** `/corrigir <description>` makes the agent work in an isolated clone, then shows you a summary and the diff with **Approve / Reject / Adjust** buttons. Approving pushes a branch and opens a GitHub PR.
-3. **Publish and roll back:** a separate **Publish** button merges the PR (never bypassing branch protection) and follows your CI/CD workflow. `/rollback` re-runs a previous successful deploy.
+Um bot de Telegram que coloca um Claude Code headless (`claude -p`) no seu servidor para você investigar bugs de produção e publicar correções simples pelo celular.
 
-> **Status: M1 prototype.** All code is written and the automated tests pass, but the Docker image, the real Telegram/GitHub/Claude integrations and the VPS install have not been exercised end-to-end yet. Expect rough edges and report them. The bot's replies are in Portuguese; the install script and the docs are in English.
+1. **Triagem (somente leitura):** pergunte em linguagem natural ("o que aconteceu com o checkout hoje?") e receba a causa provável e os arquivos envolvidos. O agente só consegue ler código e logs mascarados.
+2. **Correção com aprovação:** `/corrigir <descrição>` faz o agente trabalhar num clone isolado e te mostra um resumo e o diff com os botões **Aprovar / Recusar / Ajustar**. Aprovar faz o push de uma branch e abre um PR no GitHub.
+3. **Publicar e voltar atrás:** um botão **Publicar** separado faz o merge do PR (sem nunca burlar a proteção de branch) e acompanha o workflow de CI/CD. `/rollback` re-executa um deploy anterior que deu certo.
+
+> **Status: protótipo do M1.** Todo o código está escrito e os testes automatizados passam, mas a imagem Docker, as integrações reais com Telegram/GitHub/Claude e a instalação numa VPS ainda não foram exercitadas de ponta a ponta. Espere arestas e reporte. As respostas do bot são em português; o código, o script de instalação e as docs técnicas são em inglês.
 
 ---
 
-## How it works
+## Como funciona
 
-Three Docker services with separate powers. Nothing publishes a port to the host.
+Três serviços Docker com poderes separados. Nenhum publica porta no host.
 
-| Service | Role | Has access to |
+| Serviço | Papel | Tem acesso a |
 |---|---|---|
-| `bot` | Trusted: Telegram, GitHub, SQLite, audit log | Telegram token, GitHub token. **No** Anthropic key |
-| `worker` | Runs `claude -p` | Anthropic key, repo (read-only), clones for fixes. **No** Telegram/GitHub tokens |
-| `logs-mcp` | The only way the agent sees logs; masks secrets and personal data | Logs (read-only), no internet |
+| `bot` | Confiável: Telegram, GitHub, SQLite, auditoria | Token do Telegram, token do GitHub. **Sem** chave da Anthropic |
+| `worker` | Executa o `claude -p` | Chave da Anthropic, repositório (somente leitura), clones de correção. **Sem** tokens do Telegram/GitHub |
+| `logs-mcp` | Única porta dos logs para o agente; mascara segredos e dados pessoais | Logs (somente leitura), sem internet |
 
-Safety properties:
-- Only the paired owner's Telegram account is obeyed; everyone else is ignored silently.
-- Triage cannot edit anything. Fixes happen in a separate clone on a `oncall/<slug>` branch.
-- Each button is bound to the proposal id and the diff hash. A stale or already-used button has no effect.
-- Proposals touching sensitive files (`.env`, keys, `.github/workflows`, lockfiles, ...) are refused.
-- Logs are masked before the model sees them (tokens, JWTs, e-mails, CPF/CNPJ, `user:pass@`, `Authorization`).
-- Cost limits per request and per day.
-
----
-
-## Requirements
-
-- Linux server (or your machine) with **Docker** and the **Compose plugin**. Your user must be able to talk to the Docker socket: `sudo usermod -aG docker $USER`, then log out and back in.
-- `curl` and `bash` (used by `install.sh`).
-- A **Telegram bot token** from [@BotFather](https://t.me/BotFather) (`/newbot`).
-- An **Anthropic API key** with credit. Use an API key, not a subscription login.
-- A local **clone of the project you want to debug** (the bot mounts it read-only).
-- A **folder with your app's logs** (a plain log file works; see [Log sources](#log-sources)).
-- *Optional, needed for PRs and deploy:*
-  - A GitHub repo and a **fine-grained token for that single repo** with *Contents: write* and *Pull requests: write* (add *Actions: write* for deploy/rollback).
-  - A protected base branch.
-  - A workflow with a `workflow_dispatch` trigger if you want Publish to deploy (e.g. `deploy.yml`).
-
-For development and tests (not needed to just run it) you also need **Node 26** and pnpm 9.
+Garantias de segurança:
+- Só a conta de Telegram do dono pareado é obedecida; todo o resto é ignorado em silêncio.
+- A triagem não edita nada. As correções acontecem num clone separado, numa branch `oncall/<slug>`.
+- Cada botão fica preso ao id da proposta e ao hash do diff. Botão velho ou já usado não faz nada.
+- Propostas que mexem em arquivos sensíveis (`.env`, chaves, `.github/workflows`, lockfiles, ...) são recusadas.
+- Os logs são mascarados antes de chegar ao modelo (tokens, JWTs, e-mails, CPF/CNPJ, `usuario:senha@`, `Authorization`).
+- Limite de custo por pedido e por dia.
 
 ---
 
-## Install
+## Requisitos
+
+- Servidor Linux (ou sua máquina) com **Docker** e o **plugin Compose**. Seu usuário precisa acessar o socket do Docker: `sudo usermod -aG docker $USER`, depois saia e entre de novo.
+- `curl` e `bash` (usados pelo `install.sh`).
+- Um **token de bot do Telegram** do [@BotFather](https://t.me/BotFather) (`/newbot`).
+- Uma **chave de API da Anthropic** com crédito. Use chave de API, não login de assinatura.
+- Um **clone local do projeto que você quer depurar** (o bot o monta somente leitura).
+- Uma **pasta com os logs da sua aplicação** (um arquivo de log simples funciona; veja [Fontes de log](#fontes-de-log)).
+- *Opcional, necessário para PRs e deploy:*
+  - Um repositório no GitHub e um **token fine-grained só para esse repositório** com *Contents: write* e *Pull requests: write* (adicione *Actions: write* para deploy/rollback).
+  - Uma branch base protegida.
+  - Um workflow com gatilho `workflow_dispatch` se você quiser que Publicar faça o deploy (ex.: `deploy.yml`).
+
+Para desenvolvimento e testes (não é preciso só para rodar) você também precisa de **Node 26** e pnpm 9.
+
+---
+
+## Instalação
 
 ```bash
-git clone <this repo> && cd oncall-agent
+git clone <este repo> && cd oncall-agent
 ./install.sh
 ```
 
-The script asks for:
+O script pergunta:
 
-1. Telegram bot token (hidden input)
-2. Anthropic API key (hidden input)
-3. Path of your project's clone on this machine (`REPO_HOST_PATH`)
-4. Path of your logs folder (`LOGS_HOST_DIR`)
-5. GitHub repo `owner/name` (Enter to skip), then the GitHub token if you gave one
+1. Token do bot do Telegram (entrada oculta)
+2. Chave de API da Anthropic (entrada oculta)
+3. Caminho do clone do seu projeto nesta máquina (`REPO_HOST_PATH`)
+4. Caminho da pasta de logs (`LOGS_HOST_DIR`)
+5. Repositório do GitHub `dono/nome` (Enter para pular) e, se informado, o token do GitHub
 
-It then:
-- validates each credential live (Telegram `getMe`, a minimal Anthropic call, GitHub repo access). If any fails it aborts **without writing anything** and tells you which one;
-- writes `.env` with mode `0600`;
-- builds and starts the stack (`docker compose up -d --build --wait`). The first build takes a few minutes;
-- prints a one-time pairing command such as `/start 123456`.
+Em seguida ele:
+- valida cada credencial na hora (`getMe` do Telegram, uma chamada mínima à Anthropic, acesso ao repositório no GitHub). Se alguma falhar, aborta **sem gravar nada** e diz qual foi;
+- grava o `.env` com permissão `0600`;
+- constrói e sobe a stack (`docker compose up -d --build --wait`). A primeira build leva alguns minutos;
+- mostra um comando de pareamento de uso único, como `/start 123456`.
 
-Running `./install.sh` again is safe: it reuses `.env`, revalidates, and does not change the already-paired owner.
+Rodar `./install.sh` de novo é seguro: ele reaproveita o `.env`, revalida e não troca o dono já pareado.
 
-**Non-interactive install:** export the variables first (`TELEGRAM_BOT_TOKEN`, `ANTHROPIC_API_KEY`, `REPO_HOST_PATH`, `LOGS_HOST_DIR`, and optionally `LOG_FILE`, `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_BASE_BRANCH`, `DEPLOY_WORKFLOW`) and run the script.
+**Instalação sem perguntas:** exporte as variáveis antes (`TELEGRAM_BOT_TOKEN`, `ANTHROPIC_API_KEY`, `REPO_HOST_PATH`, `LOGS_HOST_DIR` e, opcionalmente, `LOG_FILE`, `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_BASE_BRANCH`, `DEPLOY_WORKFLOW`) e rode o script.
 
-### Pair your account
+### Pareie sua conta
 
-In Telegram, open a **private chat** with your bot and send the command the installer printed:
+No Telegram, abra uma **conversa privada** com o seu bot e envie o comando que o instalador mostrou:
 
 ```
-/start <code>
+/start <código>
 ```
 
-The bot answers "Pareado!" (Portuguese for "Paired!"). The code works once, and that account becomes the sole owner. Messages from anyone else get no reply.
+O bot responde "Pareado!". O código vale uma vez, e essa conta passa a ser a única dona. Mensagens de qualquer outra pessoa ficam sem resposta.
 
 ---
 
-## Using it
+## Como usar
 
-### Triage
+### Triagem
 
-Just write to the bot:
+É só escrever para o bot:
 
-> The checkout is returning 500 since this morning. What happened?
+> O checkout está dando erro 500 desde hoje cedo. O que aconteceu?
 
-The agent reads the code and the masked logs and replies with what broke, since when (if the logs say), the files involved and a suggestion. If it can't find the cause it should say so. Follow-up messages continue the same session.
+O agente lê o código e os logs mascarados e responde o que quebrou, desde quando (se os logs disserem), os arquivos envolvidos e uma sugestão. Se não achar a causa, deve dizer isso. Mensagens seguintes continuam a mesma sessão.
 
-### Fix, review, PR
+### Correção, revisão, PR
 
 ```
-/corrigir fix the null error when the cart is empty
+/corrigir corrigir o erro de nulo quando o carrinho está vazio
 ```
 
-The agent edits an isolated clone and the bot sends a summary, the warnings and the diff, with buttons:
+O agente edita um clone isolado e o bot envia um resumo, os avisos e o diff, com botões:
 
-- **Aprovar** (Approve): pushes `oncall/<slug>` and opens a PR on GitHub. Tapping twice opens only one PR.
-- **Recusar** (Reject): discards the clone and branch.
-- **Ajustar** (Adjust): closes this proposal; send a new `/corrigir` with the changes you want.
+- **Aprovar**: faz o push de `oncall/<slug>` e abre um PR no GitHub. Tocar duas vezes abre só um PR.
+- **Recusar**: descarta o clone e a branch.
+- **Ajustar**: encerra esta proposta; envie um novo `/corrigir` com o que você quer mudar.
 
-Without `GITHUB_TOKEN`/`GITHUB_REPO` the bot can't publish PRs.
+Sem `GITHUB_TOKEN`/`GITHUB_REPO` o bot não consegue publicar PRs.
 
-### Publish and rollback
+### Publicar e rollback
 
-After the PR opens, a **Publicar** (Publish) button appears:
-- merges the PR, locked to the reviewed commit (it will refuse if checks fail, the branch is protected or there are conflicts, and will tell you why);
-- if `DEPLOY_WORKFLOW` is set, dispatches that workflow and reports success/failure with the run link;
-- if not, it only merges and warns you that the deploy is manual.
+Depois que o PR abre, aparece o botão **Publicar**:
+- faz o merge do PR, travado no commit revisado (recusa se houver checks falhando, branch protegida ou conflito, e explica o motivo);
+- se `DEPLOY_WORKFLOW` estiver definido, dispara esse workflow e informa sucesso/falha com o link do run;
+- se não, só faz o merge e avisa que o deploy é manual.
 
-`/rollback` lists recent successful deploys; pick one and confirm (two taps) to re-run it. GitHub only allows re-running runs up to 30 days old.
+`/rollback` lista os deploys recentes que deram certo; escolha um e confirme (dois toques) para re-executá-lo. O GitHub só permite re-executar runs de até 30 dias.
 
-### Commands
+### Comandos
 
-| Command | What it does |
+| Comando | O que faz |
 |---|---|
-| *(any text)* | Read-only triage |
-| `/corrigir <description>` | Propose a fix for approval |
-| `/novo` | Start a fresh conversation in this chat/topic |
-| `/cancelar` | Stop what the bot is doing |
-| `/status` | Current session, today's spend, last deploy |
-| `/historico` | Recent actions (approvals, pushes, PRs, merges, rollbacks) |
-| `/rollback` | Go back to a previous deploy |
+| *(qualquer texto)* | Triagem somente leitura |
+| `/corrigir <descrição>` | Propõe uma correção para aprovação |
+| `/novo` | Começa uma conversa nova neste chat/tópico |
+| `/cancelar` | Interrompe o que o bot está fazendo |
+| `/status` | Sessão atual, gasto de hoje, último deploy |
+| `/historico` | Ações recentes (aprovações, pushes, PRs, merges, rollbacks) |
+| `/rollback` | Volta para um deploy anterior |
 
-Telegram forum topics work: each topic is its own session.
+Tópicos de fórum do Telegram funcionam: cada tópico é uma sessão própria.
 
 ---
 
-## Configuration
+## Configuração
 
-`./install.sh` writes `.env`. You can also copy `.env.example` to `.env` and edit it, then run `docker compose up -d --build`. Never commit `.env`.
+O `./install.sh` grava o `.env`. Você também pode copiar `.env.example` para `.env`, editar e rodar `docker compose up -d --build`. Nunca versione o `.env`.
 
-| Variable | Meaning | Default |
+| Variável | Significado | Padrão |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN` | Bot token | required |
-| `ANTHROPIC_API_KEY` | Anthropic API key | required |
-| `REPO_HOST_PATH` | Your project's clone, mounted read-only | required |
-| `LOGS_HOST_DIR` | Logs folder, mounted read-only | required |
-| `LOG_FILE` | Log file name inside that folder | `app.log` |
-| `GITHUB_TOKEN`, `GITHUB_REPO` | Enable PRs (`owner/name`) | off |
-| `GITHUB_BASE_BRANCH` | PR target branch | `main` |
-| `DEPLOY_WORKFLOW` | Workflow file name, e.g. `deploy.yml` | none (merge only) |
-| `MAX_BUDGET_PER_REQUEST_USD` | Spend cap per request | `0.5` |
-| `MAX_BUDGET_PER_DAY_USD` | Daily spend cap; further requests are refused | `5` |
-| `REQUEST_TIMEOUT_MS` | Per-request timeout | `300000` |
-| `CLAUDE_MODEL` | Override the model | Claude Code default |
-| `TEST_COMMAND` | Command the agent may run in fix mode | empty (no shell) |
+| `TELEGRAM_BOT_TOKEN` | Token do bot | obrigatório |
+| `ANTHROPIC_API_KEY` | Chave de API da Anthropic | obrigatório |
+| `REPO_HOST_PATH` | Clone do seu projeto, montado somente leitura | obrigatório |
+| `LOGS_HOST_DIR` | Pasta de logs, montada somente leitura | obrigatório |
+| `LOG_FILE` | Nome do arquivo de log dentro dessa pasta | `app.log` |
+| `GITHUB_TOKEN`, `GITHUB_REPO` | Habilitam PRs (`dono/nome`) | desligado |
+| `GITHUB_BASE_BRANCH` | Branch de destino dos PRs | `main` |
+| `DEPLOY_WORKFLOW` | Nome do arquivo do workflow, ex.: `deploy.yml` | nenhum (só merge) |
+| `MAX_BUDGET_PER_REQUEST_USD` | Teto de gasto por pedido | `0.5` |
+| `MAX_BUDGET_PER_DAY_USD` | Teto de gasto por dia; pedidos além dele são recusados | `5` |
+| `REQUEST_TIMEOUT_MS` | Tempo limite por pedido | `300000` |
+| `CLAUDE_MODEL` | Sobrescreve o modelo | padrão do Claude Code |
+| `TEST_COMMAND` | Comando que o agente pode rodar no modo correção | vazio (sem shell) |
 
-> **`TEST_COMMAND` is risky.** It runs repository code (which the agent may have changed) in the worker, where the Anthropic key and internet access exist. Leave it empty unless you accept that. Also, its result is not yet shown in proposals.
+> **`TEST_COMMAND` é arriscado.** Ele executa código do repositório (que o agente pode ter alterado) no worker, onde existem a chave da Anthropic e acesso à internet. Deixe vazio, a menos que aceite o risco. Além disso, o resultado dele ainda não aparece nas propostas.
 
-### Log sources
+### Fontes de log
 
-By default one log file is read: `${LOGS_HOST_DIR}/${LOG_FILE}`. Other sources (`journalctl` unit, Docker container) are supported through the `LOG_SOURCES` JSON in `docker-compose.yaml`. Prefer file or `journalctl`: the Docker source needs the Docker socket, which is equivalent to root.
+Por padrão é lido um arquivo de log: `${LOGS_HOST_DIR}/${LOG_FILE}`. Outras fontes (unidade `journalctl`, container Docker) são suportadas pelo JSON `LOG_SOURCES` no `docker-compose.yaml`. Prefira arquivo ou `journalctl`: a fonte Docker exige o socket do Docker, que equivale a root.
 
 ---
 
-## Run locally (no Docker)
+## Rodar localmente (sem Docker)
 
-For trying it out on your own machine. **Not isolated**: the worker runs as your user, so use a throwaway repository and a restricted GitHub token.
+Para experimentar na sua própria máquina. **Sem isolamento**: o worker roda com o seu usuário, então use um repositório descartável e um token do GitHub restrito.
 
-Requirements: Node 26 (`nvm use 26`), pnpm, the `claude` CLI in your `PATH`, plus the same credentials as above.
+Requisitos: Node 26 (`nvm use 26`), pnpm, o CLI `claude` no seu `PATH` e as mesmas credenciais de cima.
 
 ```bash
 pnpm install
-cp .env.example .env     # fill TELEGRAM_BOT_TOKEN, ANTHROPIC_API_KEY, REPO_HOST_PATH, LOGS_HOST_DIR
+cp .env.example .env     # preencha TELEGRAM_BOT_TOKEN, ANTHROPIC_API_KEY, REPO_HOST_PATH, LOGS_HOST_DIR
 ./scripts/run-local.sh
 ```
 
-The script builds, starts logs-mcp, the worker and the bot (each with only the variables it needs), prints the pairing command (`/start <code>`) and stops everything on Ctrl+C. State goes to `./data`.
+O script compila, sobe o logs-mcp, o worker e o bot (cada um só com as variáveis de que precisa), mostra o comando de pareamento (`/start <código>`) e encerra tudo no Ctrl+C. O estado vai para `./data`.
 
-## Operating
+## Operação
 
 ```bash
-docker compose ps                 # health of the three services
-docker compose logs -f bot        # or worker / logs-mcp
+docker compose ps                 # saúde dos três serviços
+docker compose logs -f bot        # ou worker / logs-mcp
 docker compose restart bot
-docker compose down               # stop (data volume keeps owner, sessions, proposals)
+docker compose down               # para tudo (o volume data guarda dono, sessões e propostas)
 ```
 
-State (owner, sessions, pending proposals, audit) lives in the `data` SQLite volume and survives restarts.
+O estado (dono, sessões, propostas pendentes, auditoria) fica no volume `data`, em SQLite, e sobrevive a reinícios.
 
 ---
 
-## Try it out (suggested checklist)
+## Teste na prática (checklist sugerido)
 
-1. **Install** with `./install.sh`; time it (goal: 10 minutes or less). Check `ls -l .env` shows `-rw-------`.
-2. **Pairing:** `/start <code>` works; a second Telegram account gets no reply; reusing the code does nothing.
-3. **Masking:** put a line with a fake CPF, e-mail and token in your log, ask the bot about that error, and confirm none of them appear in the answer.
-4. **Triage:** ask about 3-5 real bugs. Try `/novo`, `/cancelar` (during a long answer) and `/status`.
-5. **Budget:** set `MAX_BUDGET_PER_DAY_USD=0.01`, restart, ask twice; the bot should refuse with a notice.
-6. **Fix flow** (use a throwaway repo first): `/corrigir ...`, review the diff, **Aprovar**, check the PR on GitHub matches.
-7. **Publish and `/rollback`** against a test workflow; check `/historico`.
-8. **Sensitive files:** ask for a change to `.env` or `.github/workflows/*`; the proposal must be refused.
+1. **Instale** com `./install.sh` e cronometre (meta: 10 minutos ou menos). Confira que `ls -l .env` mostra `-rw-------`.
+2. **Pareamento:** `/start <código>` funciona; uma segunda conta de Telegram não recebe resposta; reusar o código não faz nada.
+3. **Máscara:** ponha no log uma linha com CPF, e-mail e token falsos, pergunte ao bot sobre esse erro e confirme que nenhum deles aparece na resposta.
+4. **Triagem:** pergunte sobre 3 a 5 bugs reais. Teste `/novo`, `/cancelar` (durante uma resposta longa) e `/status`.
+5. **Orçamento:** defina `MAX_BUDGET_PER_DAY_USD=0.01`, reinicie e pergunte duas vezes; o bot deve recusar com um aviso.
+6. **Fluxo de correção** (use um repo descartável primeiro): `/corrigir ...`, revise o diff, **Aprovar**, confira que o PR no GitHub bate.
+7. **Publicar e `/rollback`** contra um workflow de teste; confira o `/historico`.
+8. **Arquivos sensíveis:** peça uma mudança em `.env` ou `.github/workflows/*`; a proposta deve ser recusada.
 
-Full version with more checks: [`docs/manual-checklist.md`](docs/manual-checklist.md).
+Versão completa com mais verificações: [`docs/manual-checklist.md`](docs/manual-checklist.md) (em inglês).
 
-### Troubleshooting
+### Solução de problemas
 
-- **`permission denied ... docker.sock`:** add your user to the `docker` group and re-login.
-- **Worker unhealthy on first start:** the worker runs with a read-only filesystem. Check `docker compose logs worker`; if `claude` needs another writable path, add it as a volume/tmpfs in `docker-compose.yaml`.
-- **Installer says a credential was refused:** it printed which one (with the HTTP code) and wrote nothing. Fix it and re-run.
-- **The bot doesn't answer:** you must be the paired owner, in a private chat. Check `docker compose logs bot`.
-- **Publish refuses to merge:** checks are failing, the branch is protected, or there is a conflict. The bot explains and never forces it.
+- **`permission denied ... docker.sock`:** coloque seu usuário no grupo `docker` e entre de novo na sessão.
+- **Worker não saudável no primeiro start:** o worker roda com sistema de arquivos somente leitura. Veja `docker compose logs worker`; se o `claude` precisar de outro ponto gravável, adicione como volume/tmpfs no `docker-compose.yaml`.
+- **O instalador diz que uma credencial foi recusada:** ele mostrou qual (com o código HTTP) e não gravou nada. Corrija e rode de novo.
+- **O bot não responde:** você precisa ser o dono pareado, numa conversa privada. Veja `docker compose logs bot`.
+- **Publicar recusa o merge:** há checks falhando, a branch é protegida ou há conflito. O bot explica e nunca força.
 
 ---
 
-## Development
+## Desenvolvimento
 
-Requires Node 26 and pnpm 9 (`nvm use 26`; see `.nvmrc`).
+Requer Node 26 e pnpm 9 (`nvm use 26`; veja `.nvmrc`).
 
 ```bash
 pnpm install
 pnpm build                    # tsup -> dist/main/{bot,worker,logs-mcp,pair}.js
 pnpm typecheck                # tsc --noEmit
 pnpm lint                     # eslint --fix
-pnpm test                     # unit tests (in-memory repositories, no Docker/network)
-pnpm test:integration         # real HTTP servers, git, install.sh with fakes; container tests are skipped without Docker access
-pnpm dev:bot                  # run the bot from source (needs the env vars of .env.example)
+pnpm test                     # testes unitários (repositórios em memória, sem Docker/rede)
+pnpm test:integration         # servidores HTTP reais, git, install.sh com fakes; os testes de container são pulados sem acesso ao Docker
+pnpm dev:bot                  # roda o bot a partir do código-fonte (precisa das variáveis do .env.example)
 ```
 
-### Project layout
+### Estrutura do projeto
 
-Layered, dependency direction `infra -> domain -> core`. Rules for contributors and agents: [`AGENTS.md`](AGENTS.md) and [`docs/agents/rules/`](docs/agents/rules/README.md).
+Em camadas, com dependência `infra -> domain -> core`. Regras para quem contribui e para agentes: [`AGENTS.md`](AGENTS.md) e [`docs/agents/rules/`](docs/agents/rules/README.md).
 
 ```
 src/
-├── core/                 Entity, AppError, error codes, logger, BaseController, Clock
-├── domain/<module>/      owner, agent, proposal, deploy, audit, logs
+├── core/                 Entity, AppError, códigos de erro, logger, BaseController, Clock
+├── domain/<módulo>/      owner, agent, proposal, deploy, audit, logs
 │   ├── enterprise/entities/
-│   └── application/{use-cases,repositories,gateways,services}   ports are abstract classes
-└── infra/                adapters: env (Zod), container (tsyringe), database/sqlite,
-                          telegram (bot, controllers, presenters), worker (claude -p runner + HTTP API),
-                          git, github, logs (readers + MCP server), main (process entry points)
+│   └── application/{use-cases,repositories,gateways,services}   as portas são classes abstratas
+└── infra/                adaptadores: env (Zod), container (tsyringe), database/sqlite,
+                          telegram (bot, controllers, presenters), worker (runner do claude -p + API HTTP),
+                          git, github, logs (leitores + servidor MCP), main (entradas dos processos)
 test/{unit,repositories,helpers,integration,isolation}
 docker/  docker-compose.yaml  install.sh
 ```
 
-Specs live outside this repo, in `../.specs/` (`features/m1-prototipo`, `features/restructure/design.md`).
+As specs ficam fora deste repositório, em `../.specs/` (`features/m1-prototipo`, `features/restructure/design.md`).
