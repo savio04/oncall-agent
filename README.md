@@ -10,9 +10,9 @@ Um bot de Telegram que coloca um agente de IA (OpenAI ou Anthropic, chamados dir
 
 ## Exemplo
 
-<p align="center"><img src="docs/images/triage-example.png" alt="Triagem de logs no Telegram" width="480"></p>
+<p align="center"><img src="docs/images/triage-example.png" alt="Triagem de logs no Telegram" width="560"></p>
 
-<p align="center"><em>Uma resposta real de triagem do bot no Telegram.</em></p>
+<p align="center"><em>Ilustração da conversa no Telegram, redesenhada com o texto exato de uma resposta real de triagem do bot (os <code>**</code> e as crases aparecem porque o bot envia o texto sem formatação).</em></p>
 
 > **Status: protótipo do M1.** Todo o código está escrito e os testes automatizados passam, mas a imagem Docker, as integrações reais com Telegram/GitHub/OpenAI/Anthropic e a instalação numa VPS ainda não foram exercitadas de ponta a ponta. Espere arestas e reporte. As respostas do bot são em português; o código, o script de instalação e as docs técnicas são em inglês.
 
