@@ -188,11 +188,12 @@ Outras fontes (unidade `journalctl`, container Docker, um arquivo isolado em out
 
 #### pm2
 
+- **Seu app não precisa rodar com pm2.** O bot só lê arquivos `*.log` de uma pasta: qualquer app que grave logs em arquivo serve (systemd redirecionando a saída, `node app.js >> /pasta/app.log 2>&1`, uma biblioteca de log...). O pm2 só é o padrão porque já grava `<app>-out.log` e `<app>-error.log` em `~/.pm2/logs`. Se o app escreve só no console, redirecione para um arquivo.
 - Pasta padrão: `~/.pm2/logs`. Defina `LOGS_HOST_DIR` para usar outra (no `.env`, ou exportada antes do `./install.sh`).
 - O pm2 grava `<app>-out.log` e `<app>-error.log` por app: cada um vira uma fonte (`<app>-out`, `<app>-error`).
 - Com o pm2-logrotate, arquivos rotacionados como `<app>-out__2026-12-10_00-00-00.log` também aparecem como fontes extras, ordenadas por recência; nas consultas em todas as fontes só as 20 mais recentes são lidas, então informe a `source` para investigar uma antiga.
 - **Permissões:** o container roda como uid 1000, então os arquivos precisam ser legíveis por todos ou pertencer ao uid 1000 (`chmod o+r ~/.pm2/logs/*.log`, ou rode o pm2 com esse usuário).
-- **A pasta precisa estar na máquina onde o bot roda.** Se o pm2 roda em OUTRO servidor, sincronize ou monte os logs dele aqui (rsync, sshfs, ...). (unidade `journalctl`, container Docker) são suportadas pelo JSON `LOG_SOURCES` no `docker-compose.yaml`. Prefira arquivo ou `journalctl`: a fonte Docker exige o socket do Docker, que equivale a root.
+- **A pasta precisa estar na máquina onde o bot roda.** Se o pm2 roda em OUTRO servidor, sincronize ou monte os logs dele aqui (rsync, sshfs, ...).
 
 ---
 
@@ -255,6 +256,7 @@ Versão completa com mais verificações: [`docs/manual-checklist.md`](docs/manu
 
 ### Solução de problemas
 
+- **`409: Conflict: terminated by other getUpdates request`:** outra instância está usando o **mesmo token** do bot (por exemplo, o Docker do `./install.sh` ainda rodando e você iniciou o `run-local.sh`, ou o contrário). Só um processo pode fazer polling por token. Pare o outro (`docker compose down`, ou o Ctrl+C do `run-local.sh`) antes de iniciar este. Se usa dois ambientes, crie um bot por ambiente no @BotFather.
 - **`permission denied ... docker.sock`:** coloque seu usuário no grupo `docker` e entre de novo na sessão.
 - **Worker não saudável no primeiro start:** o worker roda com sistema de arquivos somente leitura. Veja `docker compose logs worker`; o worker só grava em `/data` (volume `worker-data`), `/workspaces` e `/tmp`.
 - **O worker não inicia e reclama de variável ausente:** `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` e os dois preços (`LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD`) são obrigatórios; sem os preços ele se recusa a subir, porque os limites de custo dependeriam de um valor inventado.

@@ -188,11 +188,12 @@ Other sources (`journalctl` unit, Docker container, a single file elsewhere) can
 
 #### pm2
 
+- **Your app does not need to run under pm2.** The bot only reads `*.log` files from a folder: any app that writes logs to a file works (systemd redirecting output, `node app.js >> /folder/app.log 2>&1`, a logging library...). pm2 is only the default because it already writes `<app>-out.log` and `<app>-error.log` to `~/.pm2/logs`. If the app only writes to the console, redirect it to a file.
 - Default folder: `~/.pm2/logs`. Set `LOGS_HOST_DIR` to use another one (in `.env`, or exported before `./install.sh`).
 - pm2 writes `<app>-out.log` and `<app>-error.log` per app: each becomes a source (`<app>-out`, `<app>-error`).
 - With pm2-logrotate, rotated files such as `<app>-out__2026-12-10_00-00-00.log` also show up as extra sources, sorted by recency; on all-source queries only the 20 most recent are scanned, so name the `source` to dig into an old one.
 - **Permissions:** the container runs as uid 1000, so the files must be world-readable or owned by uid 1000 (`chmod o+r ~/.pm2/logs/*.log`, or run pm2 as that user).
-- **The folder must be on the machine where the bot runs.** If pm2 runs on another server, sync or mount its logs here (rsync, sshfs, ...). (`journalctl` unit, Docker container) are supported through the `LOG_SOURCES` JSON in `docker-compose.yaml`. Prefer file or `journalctl`: the Docker source needs the Docker socket, which is equivalent to root.
+- **The folder must be on the machine where the bot runs.** If pm2 runs on another server, sync or mount its logs here (rsync, sshfs, ...).
 
 ---
 
@@ -255,6 +256,7 @@ Full version with more checks: [`docs/manual-checklist.md`](docs/manual-checklis
 
 ### Troubleshooting
 
+- **`409: Conflict: terminated by other getUpdates request`:** another instance is using the **same bot token** (for example the Docker stack from `./install.sh` is still running and you started `run-local.sh`, or the reverse). Only one process can poll per token. Stop the other one (`docker compose down`, or Ctrl+C on `run-local.sh`) before starting this one. If you run two environments, create one bot per environment in @BotFather.
 - **`permission denied ... docker.sock`:** add your user to the `docker` group and re-login.
 - **Worker unhealthy on first start:** the worker runs with a read-only filesystem. Check `docker compose logs worker`; the worker only writes to `/data` (`worker-data` volume), `/workspaces` and `/tmp`.
 - **The worker will not start and complains about a missing variable:** `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` and both prices (`LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD`) are required; without the prices it refuses to start, because the cost caps would rest on an invented value.
