@@ -1,0 +1,24 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "For security problems do NOT open an issue, see SECURITY.md."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got.
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "`docker compose logs --tail 50 bot worker logs-mcp`. Remove tokens and personal data first."
+      render: text
+  - type: input
+    id: setup
+    attributes:
+      label: Setup
+      description: Docker or local mode, LLM provider and model, OS, Node version.

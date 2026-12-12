@@ -2,7 +2,7 @@
   "name": "oncall-agent",
   "version": "0.0.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "description": "On-call agent in your Telegram: investigates bugs and logs and fixes them with your approval.",
   "engines": {
     "node": ">=26"
@@ -11,6 +11,7 @@
     "build": "tsup-node",
     "typecheck": "tsc --noEmit",
     "lint": "eslint \"{src,test}/**/*.ts\" --fix",
+    "lint:check": "eslint \"{src,test}/**/*.ts\"",
     "format:write": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "test": "VITE_CJS_IGNORE_WARNING=true vitest run",
     "test:integration": "VITE_CJS_IGNORE_WARNING=true vitest run --config ./vitest.config.integration.ts --passWithNoTests",
