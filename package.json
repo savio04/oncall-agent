@@ -1,0 +1,58 @@
+{
+  "name": "oncall-agent",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "On-call agent in your Telegram: investigates bugs and logs and fixes them with your approval.",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "tsup-node",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint \"{src,test}/**/*.ts\" --fix",
+    "format:write": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "test": "VITE_CJS_IGNORE_WARNING=true vitest run",
+    "test:integration": "VITE_CJS_IGNORE_WARNING=true vitest run --config ./vitest.config.integration.ts --passWithNoTests",
+    "dev:bot": "TS_NODE_TRANSPILE_ONLY=true node --watch -r ts-node/register -r tsconfig-paths/register src/infra/main/bot.ts",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.ts": [
+      "prettier --write",
+      "eslint --fix"
+    ]
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@octokit/rest": "^22.0.1",
+    "grammy": "^1.48.0",
+    "pino": "^10.4.0",
+    "pino-pretty": "^13.2.0",
+    "reflect-metadata": "^0.2.2",
+    "tsyringe": "^4.10.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@swc/core": "^1.16.22",
+    "@types/node": "26",
+    "@typescript-eslint/eslint-plugin": "^7.18.0",
+    "@typescript-eslint/parser": "^7.18.0",
+    "eslint": "^8.57.1",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-prettier": "^5.5.7",
+    "eslint-plugin-unicorn": "^55.0.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.0",
+    "prettier": "^3.10.1",
+    "ts-node": "^10.9.2",
+    "tsconfig-paths": "^4.2.0",
+    "tsup": "^9.0.0",
+    "typescript": "^5.6.3",
+    "unplugin-swc": "^2.0.0",
+    "vitest": "^2.1.3",
+    "vitest-tsconfig-paths": "^3.4.1",
+    "yaml": "^2.9.1"
+  },
+  "packageManager": "pnpm@9.11.0"
+}

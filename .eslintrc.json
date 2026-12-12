@@ -1,0 +1,90 @@
+{
+  "parser": "@typescript-eslint/parser",
+  "parserOptions": {
+    "sourceType": "module",
+    "extraFileExtensions": [".json"]
+  },
+  "plugins": ["@typescript-eslint", "prettier", "unicorn"],
+  "extends": [
+    "eslint:recommended",
+    "plugin:@typescript-eslint/recommended",
+    "plugin:prettier/recommended"
+  ],
+  "root": true,
+  "env": {
+    "node": true
+  },
+  "rules": {
+    "prettier/prettier": "error",
+    "unicorn/filename-case": [
+      "error",
+      {
+        "case": "kebabCase"
+      }
+    ],
+    "unicorn/prevent-abbreviations": [
+      "error",
+      {
+        "replacements": {
+          "props": false,
+          "ref": false,
+          "args": false,
+          "num": false,
+          "obj": false,
+          "str": false,
+          "env": false,
+          "dev": false,
+          "prod": false,
+          "config": false,
+          "params": false,
+          "param": false,
+          "e2e": false
+        }
+      }
+    ],
+    "@typescript-eslint/no-unused-vars": [
+      "error",
+      {
+        "args": "all",
+        "argsIgnorePattern": "^_",
+        "caughtErrors": "all",
+        "caughtErrorsIgnorePattern": "^_",
+        "destructuredArrayIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "ignoreRestSiblings": true
+      }
+    ],
+    "@typescript-eslint/naming-convention": [
+      "error",
+      {
+        "selector": "variable",
+        "format": ["camelCase"],
+        "filter": {
+          "regex": "^(Public|CheckPolicies|CurrentUser|PopulateFilters)$",
+          "match": false
+        }
+      },
+      {
+        "selector": "function",
+        "format": ["camelCase"]
+      },
+      {
+        "selector": "method",
+        "format": ["camelCase"]
+      },
+      {
+        "selector": "typeLike",
+        "format": ["PascalCase"]
+      }
+    ]
+  },
+  "ignorePatterns": ["pull_request_template.md"],
+  "overrides": [
+    {
+      "files": ["**/*e2e*.ts"],
+      "rules": {
+        "unicorn/prevent-abbreviations": "off"
+      }
+    }
+  ]
+}

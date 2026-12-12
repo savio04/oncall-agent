@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Runs the three processes (logs-mcp, worker, bot) directly on this machine, without Docker.
+# Reads .env (same variables as the Docker setup). NOT isolated: the worker runs as your user.
+# Use a throwaway repository and a restricted GitHub token while testing.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[[ -f .env ]] || { echo "Error: .env not found (copy .env.example and fill it)." >&2; exit 1; }
+node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 26 ? 0 : 1)' \
+  || { echo "Error: Node >= 26 required (nvm use 26)." >&2; exit 1; }
+command -v claude >/dev/null || { echo "Error: the 'claude' CLI is not in PATH." >&2; exit 1; }
+
+set -a; source .env; set +a
+: "${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env}"
+: "${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}"
+: "${REPO_HOST_PATH:?set REPO_HOST_PATH in .env}"
+: "${LOGS_HOST_DIR:?set LOGS_HOST_DIR in .env}"
+
+export DATA_DIR="${DATA_DIR:-$PWD/data}"
+export REPO_PATH="$REPO_HOST_PATH"
+export WORKSPACES_DIR="${WORKSPACES_DIR:-$DATA_DIR/workspaces}"
+export WORKER_URL="http://127.0.0.1:${WORKER_PORT:-8080}"
+export LOGS_MCP_URL="http://127.0.0.1:${LOGS_MCP_PORT:-8081}/mcp"
+export LOG_SOURCES="{\"app\":{\"type\":\"file\",\"path\":\"${LOGS_HOST_DIR}/${LOG_FILE:-app.log}\"}}"
+mkdir -p "$WORKSPACES_DIR"
+
+pnpm build >/dev/null
+
+pids=()
+cleanup() { kill "${pids[@]}" 2>/dev/null || true; }
+trap cleanup EXIT INT TERM
+
+# each process only receives what it needs, as in docker-compose.yaml
+env -i PATH="$PATH" HOME="$HOME" LOGS_MCP_PORT="${LOGS_MCP_PORT:-8081}" LOG_SOURCES="$LOG_SOURCES" \
+  node dist/main/logs-mcp.js & pids+=($!)
+env -i PATH="$PATH" HOME="$HOME" ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" REPO_PATH="$REPO_PATH" \
+  WORKSPACES_DIR="$WORKSPACES_DIR" LOGS_MCP_URL="$LOGS_MCP_URL" WORKER_PORT="${WORKER_PORT:-8080}" \
+  MAX_BUDGET_PER_REQUEST_USD="${MAX_BUDGET_PER_REQUEST_USD:-0.5}" TEST_COMMAND="${TEST_COMMAND:-}" \
+  CLAUDE_MODEL="${CLAUDE_MODEL:-}" node dist/main/worker.js & pids+=($!)
+
+for port in "${LOGS_MCP_PORT:-8081}" "${WORKER_PORT:-8080}"; do
+  for _ in $(seq 30); do curl -fs "http://127.0.0.1:$port/healthz" >/dev/null && break; sleep 0.5; done
+done
+
+# pairing code (prints nothing new once an owner exists)
+out=$(node dist/main/pair.js)
+if [[ "$out" == ALREADY_PAIRED* ]]; then echo "Owner already paired."; else echo "In Telegram (private chat with your bot) send: /start ${out#CODE }"; fi
+
+env -i PATH="$PATH" HOME="$HOME" TELEGRAM_BOT_TOKEN="$TELEGRAM_BOT_TOKEN" DATA_DIR="$DATA_DIR" \
+  WORKER_URL="$WORKER_URL" REPO_PATH="$REPO_PATH" WORKSPACES_DIR="$WORKSPACES_DIR" \
+  GITHUB_TOKEN="${GITHUB_TOKEN:-}" GITHUB_REPO="${GITHUB_REPO:-}" GITHUB_BASE_BRANCH="${GITHUB_BASE_BRANCH:-}" \
+  DEPLOY_WORKFLOW="${DEPLOY_WORKFLOW:-}" \
+  MAX_BUDGET_PER_REQUEST_USD="${MAX_BUDGET_PER_REQUEST_USD:-0.5}" MAX_BUDGET_PER_DAY_USD="${MAX_BUDGET_PER_DAY_USD:-5}" \
+  node dist/main/bot.js

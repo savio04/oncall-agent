@@ -1,0 +1,91 @@
+# oncall-agent: three services with separate powers.
+#   bot      trusted: Telegram + GitHub, database, audit. Has no Anthropic key.
+#   worker   the agent (claude -p): only the Anthropic key. No GitHub or Telegram token.
+#   logs-mcp the agent's only door to the logs; masks personal data. No internet access.
+# No port is published on the host.
+name: oncall-agent
+
+x-hardened: &hardened
+  user: "1000:1000"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp"]
+  restart: unless-stopped
+
+services:
+  logs-mcp:
+    <<: *hardened
+    build: { context: ., dockerfile: docker/Dockerfile, target: logs-mcp }
+    environment:
+      LOGS_MCP_PORT: "8081"
+      LOG_SOURCES: '{"app":{"type":"file","path":"/logs/${LOG_FILE:-app.log}"}}'
+    volumes:
+      - ${LOGS_HOST_DIR:?set LOGS_HOST_DIR in .env}:/logs:ro
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  worker:
+    <<: *hardened
+    build: { context: ., dockerfile: docker/Dockerfile, target: worker }
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
+      REPO_PATH: /repo
+      LOGS_MCP_URL: http://logs-mcp:8081/mcp
+      WORKER_PORT: "8080"
+      MAX_BUDGET_PER_REQUEST_USD: ${MAX_BUDGET_PER_REQUEST_USD:-0.5}
+      REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-300000}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-}
+      WORKSPACES_DIR: /workspaces
+      # optional and risky: lets the agent run THIS command in the clone; the repository's tests are code the
+      # agent may have changed, and they run here, where ANTHROPIC_API_KEY lives. Leave empty unless you accept it.
+      TEST_COMMAND: ${TEST_COMMAND:-}
+    volumes:
+      - ${REPO_HOST_PATH:?set REPO_HOST_PATH in .env}:/repo:ro
+      - claude-home:/home/node          # claude sessions (--resume) survive restarts
+      - workspaces:/workspaces          # fix clones
+    networks: [internal, external]      # external: only to reach Anthropic
+    depends_on:
+      logs-mcp: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  bot:
+    <<: *hardened
+    build: { context: ., dockerfile: docker/Dockerfile, target: bot }
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_REPO: ${GITHUB_REPO:-}
+      GITHUB_BASE_BRANCH: ${GITHUB_BASE_BRANCH:-}
+      DEPLOY_WORKFLOW: ${DEPLOY_WORKFLOW:-}
+      DATA_DIR: /data
+      WORKER_URL: http://worker:8080
+      REPO_PATH: /repo
+      WORKSPACES_DIR: /workspaces
+      MAX_BUDGET_PER_REQUEST_USD: ${MAX_BUDGET_PER_REQUEST_USD:-0.5}
+      MAX_BUDGET_PER_DAY_USD: ${MAX_BUDGET_PER_DAY_USD:-5}
+    volumes:
+      - ${REPO_HOST_PATH:?set REPO_HOST_PATH in .env}:/repo:ro
+      - data:/data
+      - workspaces:/workspaces
+    networks: [internal, external]      # external: Telegram and GitHub
+    depends_on:
+      worker: { condition: service_healthy }
+
+networks:
+  internal:
+    internal: true                      # no route to the internet
+  external: {}
+
+volumes:
+  data:
+  workspaces:
+  claude-home:
