@@ -59,13 +59,29 @@ export function mcpLogsCaller(url: string): CallLogsTool {
 export function createLogsTools(call: CallLogsTool): Tool[] {
   return [
     defineTool({
+      name: "list_log_sources",
+      description:
+        "Lists the available log sources (usually one per app) with size and last modification. Call it first when you do not know the app names.",
+      parameters: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+      schema: z.object({}),
+      run: (args, { signal }) => call("list_log_sources", args, signal),
+    }),
+    defineTool({
       name: "search_logs",
       description:
         "Searches already-masked application log lines (personal data and secrets removed), grouping repeated ones.",
       parameters: {
         type: "object",
         properties: {
-          source: { type: "string", description: "log source name" },
+          source: {
+            type: "string",
+            description:
+              "log source name (see list_log_sources); omit to search all sources",
+          },
           query: { type: "string", description: "text to look for" },
           since: { type: "string", description: "window, e.g. 30m, 2h, 1d" },
           level: {
@@ -92,7 +108,10 @@ export function createLogsTools(call: CallLogsTool): Tool[] {
       parameters: {
         type: "object",
         properties: {
-          source: { type: "string" },
+          source: {
+            type: "string",
+            description: "log source name; omit to cover all sources",
+          },
           since: { type: "string", description: "window, e.g. 30m, 2h, 1d" },
         },
         additionalProperties: false,

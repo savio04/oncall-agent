@@ -10,6 +10,7 @@ import { container } from "tsyringe"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { SystemClock } from "@/core/clock"
 import { createLogsServer } from "@/infra/logs/mcp-server"
+import { DirectoryLogSourceCatalog } from "@/infra/logs/directory-log-source-catalog"
 import { SystemLogReader } from "@/infra/logs/system-log-reader"
 
 const now = new Date()
@@ -42,10 +43,14 @@ let client: Client
 beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), "oncall-agent-mcp-"))
   writeFileSync(join(directory, "app.log"), logText)
+  writeFileSync(
+    join(directory, "worker.log"),
+    `${iso(3)} ERROR job failed user=bia@example.com\n`,
+  )
   container.register("LogReader", { useValue: new SystemLogReader() })
   container.register("Clock", { useValue: new SystemClock() })
-  container.register("LogSources", {
-    useValue: { app: { type: "file", path: join(directory, "app.log") } },
+  container.register("LogSourceCatalog", {
+    useValue: new DirectoryLogSourceCatalog(directory),
   })
   server = createLogsServer()
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
@@ -76,13 +81,40 @@ const callTool = async (name: string, args: Record<string, unknown> = {}) => {
 }
 
 describe("logs-mcp", () => {
-  it("exposes only the two masked-read tools", async () => {
+  it("exposes only the read tools", async () => {
     const { tools } = await client.listTools()
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "error_summary",
+      "list_log_sources",
       "search_logs",
     ])
+  })
+
+  it("lists the sources with size and last modification", async () => {
+    const result = await callTool("list_log_sources")
+
+    expect(result.text).toMatch(
+      /^worker \| size: \d+ bytes \| last modified: /m,
+    )
+    expect(result.text).toMatch(/^app \| size: /m)
+    expect(result.text).not.toContain(directory)
+  })
+
+  it("without source, error_summary covers all sources grouped per source", async () => {
+    const result = await callTool("error_summary", { since: "1h" })
+
+    expect(result.text).toContain("== app ==")
+    expect(result.text).toContain("== worker ==")
+    expect(result.text).toContain("job failed user=[EMAIL]")
+    expect(result.text).not.toContain("bia@example.com")
+  })
+
+  it("a given source is searched alone, without headers", async () => {
+    const result = await callTool("search_logs", { source: "worker" })
+
+    expect(result.text).toContain("job failed")
+    expect(result.text).not.toContain("==")
   })
 
   it("no secret or personal data leaves through any tool", async () => {
@@ -98,7 +130,10 @@ describe("logs-mcp", () => {
   })
 
   it("groups repeated errors and summarizes with count", async () => {
-    const result = await callTool("error_summary", { since: "1h" })
+    const result = await callTool("error_summary", {
+      source: "app",
+      since: "1h",
+    })
 
     expect(result.text).toMatch(/2x .*first/)
     expect(result.text).not.toContain("old") // outside the 1h window
@@ -106,6 +141,7 @@ describe("logs-mcp", () => {
 
   it("filters by level and text", async () => {
     const result = await callTool("search_logs", {
+      source: "app",
       level: "error",
       query: "gateway",
     })
@@ -116,6 +152,7 @@ describe("logs-mcp", () => {
 
   it("text search is not an oracle for masked data", async () => {
     const result = await callTool("search_logs", {
+      source: "app",
       query: "ana.silva@example.com",
     })
 

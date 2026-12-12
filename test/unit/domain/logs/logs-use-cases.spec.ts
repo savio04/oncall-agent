@@ -4,6 +4,7 @@ import type { Clock } from "@/core/clock"
 import { GetErrorSummaryUseCase } from "@/domain/logs/application/use-cases/get-error-summary"
 import { SearchLogsUseCase } from "@/domain/logs/application/use-cases/search-logs"
 import type { LogSource } from "@/domain/logs/enterprise/entities/log-source"
+import type { LogSourceCatalog } from "@/domain/logs/application/gateways/log-source-catalog"
 import { FakeLogReader } from "../../../helpers/fake-log-reader"
 
 const now = new Date("2026-12-09T12:00:00Z")
@@ -22,12 +23,17 @@ const lines = [
 const sources: Record<string, LogSource> = {
   app: { type: "file", path: "/var/log/app.log" },
 }
+const catalogOf = (entries: Record<string, LogSource>): LogSourceCatalog => ({
+  list: async () =>
+    Object.entries(entries).map(([name, source]) => ({ name, source })),
+})
+const catalog = catalogOf(sources)
 
 function build(reader = new FakeLogReader(lines)) {
   return {
     reader,
-    search: new SearchLogsUseCase(reader, clock, sources),
-    summary: new GetErrorSummaryUseCase(reader, clock, sources),
+    search: new SearchLogsUseCase(reader, clock, catalog),
+    summary: new GetErrorSummaryUseCase(reader, clock, catalog),
   }
 }
 
@@ -82,6 +88,7 @@ describe("SearchLogsUseCase", () => {
     await expect(search.execute({ source: "other" })).rejects.toMatchObject({
       code: errorCodes.invalidSource,
       message: expect.stringContaining("app"),
+      details: { available: ["app"] },
     })
   })
 
@@ -121,5 +128,99 @@ describe("GetErrorSummaryUseCase", () => {
     const { summary } = build(new FakeLogReader([`${iso(1)} INFO fine`]))
 
     expect(await summary.execute({})).toEqual({ groups: [] })
+  })
+})
+
+describe("all sources (no source given)", () => {
+  const entry = (name: string, minutesAgo: number) => ({
+    name,
+    source: { type: "file", path: `/logs/${name}.log` } as LogSource,
+    modifiedAt: new Date(now.getTime() - minutesAgo * 60_000),
+  })
+  const multi = (
+    entries: ReturnType<typeof entry>[],
+    reader: FakeLogReader,
+  ) => ({
+    search: new SearchLogsUseCase(reader, clock, { list: async () => entries }),
+    summary: new GetErrorSummaryUseCase(reader, clock, {
+      list: async () => entries,
+    }),
+  })
+
+  it("groups results per source", async () => {
+    const reader = new FakeLogReader([`${iso(1)} ERROR boom`])
+    const { search, summary } = multi([entry("a", 1), entry("b", 2)], reader)
+    const result = await search.execute({})
+
+    expect(result.sources!.map((item) => item.source)).toEqual(["a", "b"])
+    expect(result.sources![0]!.groups[0]!.example).toContain("boom")
+    expect((await summary.execute({})).sources).toHaveLength(2)
+  })
+
+  it("scans only the 20 most recent and reports the omitted count", async () => {
+    const reader = new FakeLogReader([])
+    const entries = Array.from({ length: 25 }, (_, index) =>
+      entry(`s${index}`, index),
+    )
+    const result = await multi(entries, reader).search.execute({})
+
+    expect(result.sources).toHaveLength(20)
+    expect(result.omittedSources).toBe(5)
+    expect(result.sources![0]!.source).toBe("s0")
+    expect(reader.calls).toHaveLength(20)
+  })
+
+  it("tolerates one unreadable source", async () => {
+    const reader = new FakeLogReader([`${iso(1)} ERROR boom`])
+    const read = reader.read.bind(reader)
+
+    reader.read = async (source, options) => {
+      if (source.type === "file" && source.path.endsWith("bad.log")) {
+        throw new Error("EACCES /secret")
+      }
+
+      return read(source, options)
+    }
+    const { search } = multi([entry("good", 1), entry("bad", 2)], reader)
+    const result = await search.execute({})
+
+    expect(
+      result.sources!.find((index) => index.source === "bad")!.unreadable,
+    ).toBe(true)
+    expect(
+      result.sources!.find((index) => index.source === "good")!.groups,
+    ).toHaveLength(1)
+  })
+
+  it("masks before filtering in every source", async () => {
+    const reader = new FakeLogReader([
+      `${iso(1)} ERROR user=ana.silva@example.com`,
+    ])
+    const { search } = multi([entry("a", 1), entry("b", 2)], reader)
+    const result = await search.execute({ query: "ana.silva@example.com" })
+
+    expect(result.sources!.every((item) => item.groups.length === 0)).toBe(true)
+    const masked = await search.execute({ query: "[email]" })
+
+    expect(masked.sources![0]!.groups[0]!.example).toContain("[EMAIL]")
+  })
+
+  it("fails with a coded error when there are no sources", async () => {
+    const { search } = multi([], new FakeLogReader([]))
+
+    await expect(search.execute({})).rejects.toMatchObject({
+      code: errorCodes.noLogSources,
+    })
+  })
+
+  it("caps the available list of an unknown source at 50 names", async () => {
+    const entries = Array.from({ length: 60 }, (_, index) =>
+      entry(`s${index}`, index),
+    )
+    const failure = await multi(entries, new FakeLogReader([]))
+      .search.execute({ source: "nope" })
+      .catch((error) => error)
+
+    expect(failure.details.available).toHaveLength(50)
   })
 })

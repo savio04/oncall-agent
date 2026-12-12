@@ -19,7 +19,7 @@ services:
     build: { context: ., dockerfile: docker/Dockerfile, target: logs-mcp }
     environment:
       LOGS_MCP_PORT: "8081"
-      LOG_SOURCES: '{"app":{"type":"file","path":"/logs/${LOG_FILE:-app.log}"}}'
+      LOGS_DIR: /logs
     volumes:
       - ${LOGS_HOST_DIR:?set LOGS_HOST_DIR in .env}:/logs:ro
     networks: [internal]

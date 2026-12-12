@@ -119,3 +119,11 @@ describe("requireConfig", () => {
     )
   })
 })
+
+describe("LOGS_DIR", () => {
+  it("is optional and read as text", () => {
+    expect(parseEnv({}).LOGS_DIR).toBeUndefined()
+    expect(parseEnv({ LOGS_DIR: "" }).LOGS_DIR).toBeUndefined()
+    expect(parseEnv({ LOGS_DIR: "/logs" }).LOGS_DIR).toBe("/logs")
+  })
+})

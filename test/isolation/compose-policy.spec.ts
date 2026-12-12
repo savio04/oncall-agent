@@ -1,4 +1,4 @@
-// Security invariants of docker-compose.yaml (SEC-01/SEC-02), checkable without Docker.
+// Security invariants of docker-compose.yaml (container isolation), checkable without Docker.
 // They guard the separation of powers: a slip in the compose file would reopen what the design closes.
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -114,6 +114,14 @@ describe("docker-compose.yaml: isolation", () => {
 
     expect(only("worker", "/repo")).toHaveLength(1)
     expect(only("logs-mcp", "/logs")).toHaveLength(1)
+    // the whole folder is mounted (pm2 writes many files); logs-mcp scans it
+    expect(only("logs-mcp", "/logs")[0]).toMatch(
+      /^\$\{LOGS_HOST_DIR:\?[^}]*\}:\/logs:ro$/,
+    )
+    expect(compose.services["logs-mcp"]!.environment).toMatchObject({
+      LOGS_DIR: "/logs",
+    })
+    expect(variables("logs-mcp")).not.toContain("LOG_SOURCES")
     // the agent never sees raw logs; logs-mcp never sees the repository
     expect(mounts("worker").some((mount) => mount.includes("/logs"))).toBe(
       false,

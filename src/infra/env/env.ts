@@ -67,6 +67,8 @@ const schema = z.object({
   ),
   LOGS_MCP_PORT: positiveNumber(8081),
   WORKER_PORT: positiveNumber(8080),
+  // Folder whose *.log files are exposed as sources (container path), e.g. pm2's logs.
+  LOGS_DIR: text,
   // JSON: {"app":{"type":"file","path":"/logs/app.log"},"web":{"type":"docker","container":"web"}}
   LOG_SOURCES: z.preprocess(
     (value) =>

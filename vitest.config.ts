@@ -8,5 +8,6 @@ export default defineConfig({
     include: ["test/unit/**/*.spec.ts"],
     root: "./",
   },
+  envDir: "./test", // never read the real .env (secrets, may be unreadable)
   plugins: [tsConfigPaths(), swc.vite({ module: { type: "es6" } })],
 })

@@ -1,4 +1,4 @@
-// Real isolation, inside the containers (SEC-01/SEC-02). Needs Docker with socket access:
+// Real isolation, inside the containers (container isolation). Needs Docker with socket access:
 // without it the tests are SKIPPED (shown as skipped), never a false pass.
 import { execFileSync, spawnSync } from "node:child_process"
 import { mkdtempSync, rmSync } from "node:fs"

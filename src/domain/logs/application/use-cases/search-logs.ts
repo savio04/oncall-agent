@@ -1,7 +1,7 @@
 import { inject, injectable } from "tsyringe"
 import type { Clock } from "@/core/clock"
 import type { LogReader } from "../gateways/log-reader"
-import type { LogSource } from "../../enterprise/entities/log-source"
+import type { LogSourceCatalog } from "../gateways/log-source-catalog"
 import { loadMaskedLines } from "../services/load-masked-lines"
 import { dedup, filterLevel, sample, type Level } from "../services/reduce"
 
@@ -13,9 +13,15 @@ export interface SearchLogsUseCaseRequest {
   limit?: number
 }
 
-export interface SearchLogsUseCaseResponse {
+export interface SearchGroups {
   groups: { count: number; example: string }[]
   omitted: number
+}
+
+export interface SearchLogsUseCaseResponse extends SearchGroups {
+  /** Only in an all-sources run: results per source (top-level groups are then empty). */
+  sources?: (SearchGroups & { source: string; unreadable: boolean })[]
+  omittedSources?: number
 }
 
 @injectable()
@@ -23,37 +29,48 @@ export class SearchLogsUseCase {
   constructor(
     @inject("LogReader") private readonly reader: LogReader,
     @inject("Clock") private readonly clock: Clock,
-    @inject("LogSources") private readonly sources: Record<string, LogSource>,
+    @inject("LogSourceCatalog") private readonly catalog: LogSourceCatalog,
   ) {}
 
   async execute(
     request: SearchLogsUseCaseRequest,
   ): Promise<SearchLogsUseCaseResponse> {
-    let lines = await loadMaskedLines({
+    const loaded = await loadMaskedLines({
       reader: this.reader,
       clock: this.clock,
-      sources: this.sources,
+      catalog: this.catalog,
       source: request.source,
       since: request.since,
     })
+    const limit = Math.min(request.limit ?? 100, 500)
+    const query = request.query?.toLowerCase()
 
-    if (request.level) lines = filterLevel(lines, request.level)
+    // lines are already masked here: filters never see raw text
+    const search = (input: string[]): SearchGroups => {
+      let lines = input
 
-    if (request.query) {
-      const query = request.query.toLowerCase()
+      if (request.level) lines = filterLevel(lines, request.level)
+      if (query) lines = lines.filter((l) => l.toLowerCase().includes(query))
 
-      lines = lines.filter((line) => line.toLowerCase().includes(query))
+      const { items, omitted } = sample(dedup(lines), limit)
+
+      return {
+        groups: items.map((g) => ({ count: g.count, example: g.example })),
+        omitted,
+      }
     }
 
-    const limit = Math.min(request.limit ?? 100, 500)
-    const { items, omitted } = sample(dedup(lines), limit)
+    if (loaded.single) return search(loaded.sources[0]!.lines)
 
     return {
-      groups: items.map((group) => ({
-        count: group.count,
-        example: group.example,
+      groups: [],
+      omitted: 0,
+      sources: loaded.sources.map((item) => ({
+        source: item.name,
+        unreadable: item.unreadable,
+        ...search(item.lines),
       })),
-      omitted,
+      omittedSources: loaded.omittedSources,
     }
   }
 }

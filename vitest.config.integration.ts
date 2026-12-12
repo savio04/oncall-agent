@@ -12,5 +12,6 @@ export default defineConfig({
     fileParallelism: false, // integration tests use ports and containers
     root: "./",
   },
+  envDir: "./test", // never read the real .env (secrets, may be unreadable)
   plugins: [tsConfigPaths(), swc.vite({ module: { type: "es6" } })],
 })

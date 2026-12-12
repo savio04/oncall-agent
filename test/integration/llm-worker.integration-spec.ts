@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { SystemClock } from "@/core/clock"
 import { AgentEvent } from "@/domain/agent/application/gateways/agent-gateway"
 import { createLogsServer } from "@/infra/logs/mcp-server"
+import { StaticLogSourceCatalog } from "@/infra/logs/static-log-source-catalog"
 import { SystemLogReader } from "@/infra/logs/system-log-reader"
 import { AnthropicProvider } from "@/infra/worker/providers/anthropic-provider"
 import { OpenAiProvider } from "@/infra/worker/providers/openai-provider"
@@ -39,8 +40,10 @@ beforeAll(async () => {
   )
   container.register("LogReader", { useValue: new SystemLogReader() })
   container.register("Clock", { useValue: new SystemClock() })
-  container.register("LogSources", {
-    useValue: { app: { type: "file", path: join(directory, "app.log") } },
+  container.register("LogSourceCatalog", {
+    useValue: new StaticLogSourceCatalog({
+      app: { type: "file", path: join(directory, "app.log") },
+    }),
   })
   logsServer = createLogsServer()
   await new Promise<void>((resolve) =>

@@ -38,6 +38,7 @@ export function fixPolicy(testCommand?: string): Policy {
     "read_file",
     "grep",
     "glob",
+    "list_log_sources",
     "search_logs",
     "error_summary",
     "edit_file",
