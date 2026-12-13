@@ -10,9 +10,9 @@ A Telegram bot that puts an AI agent (OpenAI or Anthropic, called directly throu
 
 ## Example
 
-<p align="center"><img src="docs/images/triage-example.png" alt="Log triage in Telegram" width="560"></p>
+<p align="center"><img src="docs/images/triage-example.png" alt="Command menu and log triage in Telegram" width="900"></p>
 
-<p align="center"><em>An illustration of the Telegram chat, redrawn with the exact text of a real triage answer from the bot (the <code>**</code> and backticks show because the bot sends the text unformatted).</em></p>
+<p align="center"><em>On the right, the bot's command menu in Telegram; on the left, a log triage with the exact text of a real answer (the <code>**</code> and backticks show because the bot sends the text unformatted).</em></p>
 
 > **Status: M1 prototype.** All code is written and the automated tests pass, but the Docker image, the real Telegram/GitHub/OpenAI/Anthropic integrations and the VPS install have not been exercised end-to-end yet. Expect rough edges and report them. The bot's replies are in Portuguese; the install script and the docs are in English.
 
