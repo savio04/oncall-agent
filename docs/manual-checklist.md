@@ -6,7 +6,7 @@ Items marked **(spends usage)** call the real LLM provider: confirm first that s
 ## 0. Prerequisites
 - [ ] Docker + compose plugin installed; your user in the `docker` group (`sudo usermod -aG docker $USER`, log out and in).
 - [ ] The project's repository cloned on the VPS (`REPO_HOST_PATH`) and a logs folder (`LOGS_HOST_DIR`; default pm2's `~/.pm2/logs`; every `*.log` in it is a log source, readable by uid 1000).
-- [ ] Bot created with @BotFather; an API key from OpenAI or Anthropic, plus the model id and its prices (USD per million tokens) from the provider's pricing page; (optional) fine-grained GitHub token for that repository only, with *Contents: write*, *Pull requests: write* and, for deploy, *Actions: write*.
+- [ ] Bot created with @BotFather; an API key from OpenAI or Anthropic, plus the model id; (optional) fine-grained GitHub token for that repository only, with *Contents: write*, *Pull requests: write* and, for deploy, *Actions: write*.
 - [ ] On GitHub: protected base branch, and a deploy workflow with a `workflow_dispatch` trigger (`DEPLOY_WORKFLOW=deploy.yml`).
 
 ## 1. Install (goal: 10 min or less)
@@ -15,7 +15,7 @@ Items marked **(spends usage)** call the real LLM provider: confirm first that s
 - [ ] Run as your user (in the `docker` group), NOT with sudo. (If run with sudo anyway, `.env` ends up owned by `$SUDO_USER`, not root.)
 - [ ] On a real terminal: banner shown (legible, aligned), step headers `[1/6]`..., colors; `NO_COLOR=1 ./install.sh` has none.
 - [ ] Menus: arrow keys / `j` `k` / `1`-`9` / Enter work for provider, model, logs folder and GitHub; Ctrl+C inside a menu leaves the cursor visible and the terminal normal.
-- [ ] Provider step: key, then model (suggestion in the menu or "Other") and both prices; a wrong key is re-asked in place with the reason (3 attempts) and nothing is written to `.env`; a missing/zero price is re-asked.
+- [ ] Provider step: key, then model (suggestion in the menu or "Other"; no price prompts); a wrong key is re-asked in place with the reason (3 attempts) and nothing is written to `.env`.
 - [ ] Resume: Ctrl+C in the middle prints "Progress saved in .env.draft"; `ls -l .env.draft` is `-rw-------`; run `./install.sh` again: "Resuming: found saved answers (...)", no secret printed, already-saved items are not asked again. After success `.env.draft` is gone.
 - [ ] Docker without socket permission (e.g. user not in the group): `.env` is kept, the hint `sudo usermod -aG docker $USER` is printed, and after fixing it a re-run asks nothing.
 - [ ] Run `./install.sh` again: it asks nothing and does not change the owner.

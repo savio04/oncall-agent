@@ -74,7 +74,7 @@ The installer opens with a banner and shows its steps (`[1/6] Telegram bot`, ...
 0. How to run: **Docker (recommended, isolated)** or **local processes (no isolation)**. If Docker is not installed it offers to continue in local mode. Without a terminal the default is Docker
 1. Telegram bot token (hidden input)
 2. LLM provider (menu: OpenAI / Anthropic) and that provider's API key (hidden input)
-3. Model (menu: the provider's **suggestion**, `gpt-4.1` or `claude-sonnet-5-5`, or "Other (type it)"; verify it in the provider's docs) and the prices in USD per million tokens, input and output (typed; must be positive numbers)
+3. Model (menu: the provider's **suggestion**, `gpt-5.4-mini` or `claude-sonnet-5-5`, or "Other (type it)"; verify it in the provider's docs). The installer does not ask for prices
 4. Path of your project's clone (`REPO_HOST_PATH`) and the logs folder (`LOGS_HOST_DIR`; a menu with `~/.pm2/logs` when it exists, `logs` folders inside the repository, or "Other (type a path)"). The installer never creates the folder and prints how many `*.log` files it found (a warning if none)
 5. GitHub (menu: "Enable pull requests and deploy" / "Skip for now"); if enabled: the `owner/name` repo, the token and, optionally, the deploy workflow
 
@@ -89,7 +89,7 @@ It then:
 
 Running `./install.sh` again is safe: it reuses `.env` (no questions), revalidates, and does not change the already-paired owner. The banner and colors only show on a terminal (`NO_COLOR` turns colors off).
 
-**Non-interactive install:** export the variables first (`TELEGRAM_BOT_TOKEN`, `LLM_PROVIDER` (`openai` or `anthropic`), `LLM_API_KEY`, `LLM_MODEL`, `LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD`, `REPO_HOST_PATH`, `LOGS_HOST_DIR` (optional if `~/.pm2/logs` exists), and optionally `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_BASE_BRANCH`, `DEPLOY_WORKFLOW`, `LLM_BASE_URL`) and run the script. Use `INSTALL_MODE=local` (or `--no-docker`) for the no-Docker mode.
+**Non-interactive install:** export the variables first (`TELEGRAM_BOT_TOKEN`, `LLM_PROVIDER` (`openai` or `anthropic`), `LLM_API_KEY`, `LLM_MODEL`, `REPO_HOST_PATH`, `LOGS_HOST_DIR` (optional if `~/.pm2/logs` exists), and optionally `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_BASE_BRANCH`, `DEPLOY_WORKFLOW`, `LLM_BASE_URL`, `LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD`) and run the script. Use `INSTALL_MODE=local` (or `--no-docker`) for the no-Docker mode.
 
 ### Pair your account
 
@@ -161,8 +161,8 @@ Telegram forum topics work: each topic is its own session.
 | `TELEGRAM_BOT_TOKEN` | Bot token | required |
 | `LLM_PROVIDER` | `openai` or `anthropic` | required (worker) |
 | `LLM_API_KEY` | API key of the chosen provider (only the worker receives it) | required (worker) |
-| `LLM_MODEL` | Model id (e.g. `gpt-4.1`, `claude-sonnet-5-5`; suggestions, verify in the provider docs) | required (worker) |
-| `LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD` | Price in USD per million input and output tokens | required (worker) |
+| `LLM_MODEL` | Model id (e.g. `gpt-5.4-mini`, `claude-sonnet-5-5`; suggestions, verify in the provider docs) | required (worker) |
+| `LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD` | Price in USD per million input and output tokens; without them cost is not tracked and the USD caps are off | empty (USD caps off) |
 | `LLM_BASE_URL` | Override the API URL (proxy, tests) | provider's official URL |
 | `REPO_HOST_PATH` | Your project's clone, mounted read-only | required |
 | `LOGS_HOST_DIR` | Logs folder, mounted read-only; every `*.log` file in it is a source | `~/.pm2/logs` in `install.sh`/`run-local.sh` when it exists; otherwise required |
@@ -178,7 +178,7 @@ Telegram forum topics work: each topic is its own session.
 
 ### Cost
 
-There is no built-in price table (prices change). The cost of each request is computed from the **token usage reported by the API** multiplied by the prices you set in `LLM_INPUT_PRICE_PER_MTOK_USD` and `LLM_OUTPUT_PRICE_PER_MTOK_USD`. The per-request and daily caps depend on those numbers: if they are wrong, so are the caps. That is why the worker **refuses to start** without both prices. Review them when the provider changes its pricing or you switch models.
+There is no built-in price table (prices change) and `install.sh` does not ask for them. If you set `LLM_INPUT_PRICE_PER_MTOK_USD` and `LLM_OUTPUT_PRICE_PER_MTOK_USD` in `.env`, the cost of each request is computed from the **token usage reported by the API** multiplied by them, and the per-request and daily caps apply (if the prices are wrong, so are the caps; review them when you switch models). **Without prices the cost is 0 and the USD caps never trip**; the worker logs a warning at startup. Turn and time limits still apply.
 
 ### Log sources
 
@@ -265,7 +265,7 @@ Full version with more checks: [`docs/manual-checklist.md`](docs/manual-checklis
 - **`409: Conflict: terminated by other getUpdates request`:** another instance is using the **same bot token** (for example the Docker stack from `./install.sh` is still running and you started `run-local.sh`, or the reverse). Only one process can poll per token. Stop the other one (`docker compose down`, or Ctrl+C on `run-local.sh`) before starting this one. If you run two environments, create one bot per environment in @BotFather.
 - **`permission denied ... docker.sock`:** add your user to the `docker` group and re-login.
 - **Worker unhealthy on first start:** the worker runs with a read-only filesystem. Check `docker compose logs worker`; the worker only writes to `/data` (`worker-data` volume), `/workspaces` and `/tmp`.
-- **The worker will not start and complains about a missing variable:** `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` and both prices (`LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD`) are required; without the prices it refuses to start, because the cost caps would rest on an invented value.
+- **The worker will not start and complains about a missing variable:** `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` are required (the prices are optional).
 - **Provider 401/403 error, or "model not found":** provider, key and model must match (an OpenAI key with `LLM_PROVIDER=anthropic` is rejected, and one provider's model id does not exist on the other). Fix `.env` and run `docker compose up -d` (or `./install.sh` again, which revalidates the key).
 - **Provider 429 error:** rate limit or no credit on the account; the worker retries a few times and then reports the error.
 - **Installer says a credential was refused:** it printed which one (with the HTTP code) and wrote nothing. Fix it and re-run.

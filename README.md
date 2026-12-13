@@ -89,7 +89,7 @@ Em seguida ele:
 
 Rodar `./install.sh` de novo é seguro: ele reaproveita o `.env` (sem perguntas), revalida e não troca o dono já pareado. O banner e as cores só aparecem em terminal (`NO_COLOR` desliga as cores).
 
-**Instalação sem perguntas:** exporte as variáveis antes (`TELEGRAM_BOT_TOKEN`, `LLM_PROVIDER` (`openai` ou `anthropic`), `LLM_API_KEY`, `LLM_MODEL`, `LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD`, `REPO_HOST_PATH`, `LOGS_HOST_DIR` (opcional se existir `~/.pm2/logs`) e, opcionalmente, `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_BASE_BRANCH`, `DEPLOY_WORKFLOW`, `LLM_BASE_URL`) e rode o script. Use `INSTALL_MODE=local` (ou `--no-docker`) para o modo sem Docker.
+**Instalação sem perguntas:** exporte as variáveis antes (`TELEGRAM_BOT_TOKEN`, `LLM_PROVIDER` (`openai` ou `anthropic`), `LLM_API_KEY`, `LLM_MODEL`, `REPO_HOST_PATH`, `LOGS_HOST_DIR` (opcional se existir `~/.pm2/logs`) e, opcionalmente, `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_BASE_BRANCH`, `DEPLOY_WORKFLOW`, `LLM_BASE_URL`, `LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD`) e rode o script. Use `INSTALL_MODE=local` (ou `--no-docker`) para o modo sem Docker.
 
 ### Pareie sua conta
 
