@@ -12,7 +12,7 @@ Um bot de Telegram que coloca um agente de IA (OpenAI ou Anthropic, chamados dir
 
 <p align="center"><img src="docs/images/triage-example.png" alt="Triagem de logs no Telegram" width="560"></p>
 
-<p align="center"><em>Ilustração da conversa no Telegram, redesenhada com o texto exato de uma resposta real de triagem do bot (os <code>**</code> e as crases aparecem porque o bot envia o texto sem formatação).</em></p>
+<p align="center"><em>Ilustração da conversa no Telegram, com o texto exato de uma resposta real de triagem do bot (os <code>**</code> e as crases aparecem porque o bot envia o texto sem formatação).</em></p>
 
 > **Status: protótipo do M1.** Todo o código está escrito e os testes automatizados passam, mas a imagem Docker, as integrações reais com Telegram/GitHub/OpenAI/Anthropic e a instalação numa VPS ainda não foram exercitadas de ponta a ponta. Espere arestas e reporte. As respostas do bot são em português; o código, o script de instalação e as docs técnicas são em inglês.
 
@@ -74,7 +74,7 @@ O instalador abre com um banner e mostra os passos (`[1/6] Telegram bot`, ...). 
 0. Como rodar: **Docker (recomendado, isolado)** ou **processos locais (sem isolamento)**. Se o Docker não estiver instalado, ele oferece continuar em modo local. Sem terminal o padrão é Docker
 1. Token do bot do Telegram (entrada oculta)
 2. Provedor de LLM (menu: OpenAI / Anthropic) e a chave de API dele (entrada oculta)
-3. Modelo (menu: a **sugestão** do provedor, `gpt-4.1` ou `claude-sonnet-5-5`, ou "Other (type it)"; confira na documentação do provedor) e os preços em USD por milhão de tokens, de entrada e de saída (digitados; precisam ser números positivos)
+3. Modelo (menu: a **sugestão** do provedor, `gpt-5.4-mini` ou `claude-sonnet-5-5`, ou "Other (type it)"; confira na documentação do provedor). O instalador não pergunta preços
 4. Caminho do clone do seu projeto (`REPO_HOST_PATH`) e a pasta de logs (`LOGS_HOST_DIR`; menu com `~/.pm2/logs` se existir, pastas `logs` dentro do repositório, ou "Other (type a path)"). O instalador nunca cria a pasta e mostra quantos arquivos `*.log` achou (um aviso se não houver nenhum)
 5. GitHub (menu: "Enable pull requests and deploy" / "Skip for now"); se ativar: repositório `dono/nome`, token e, opcionalmente, o workflow de deploy
 
@@ -161,8 +161,8 @@ O `./install.sh` grava o `.env`. Você também pode copiar `.env.example` para `
 | `TELEGRAM_BOT_TOKEN` | Token do bot | obrigatório |
 | `LLM_PROVIDER` | `openai` ou `anthropic` | obrigatório (worker) |
 | `LLM_API_KEY` | Chave de API do provedor escolhido (só o worker a recebe) | obrigatório (worker) |
-| `LLM_MODEL` | Id do modelo (ex.: `gpt-4.1`, `claude-sonnet-5-5`; sugestões, confira na doc do provedor) | obrigatório (worker) |
-| `LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD` | Preço em USD por milhão de tokens de entrada e de saída | obrigatório (worker) |
+| `LLM_MODEL` | Id do modelo (ex.: `gpt-5.4-mini`, `claude-sonnet-5-5`; sugestões, confira na doc do provedor) | obrigatório (worker) |
+| `LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD` | Preço em USD por milhão de tokens de entrada e de saída; sem eles o custo não é medido e os tetos em USD ficam desligados | vazio (tetos em USD desligados) |
 | `LLM_BASE_URL` | Sobrescreve a URL da API (proxy, testes) | URL oficial do provedor |
 | `REPO_HOST_PATH` | Clone do seu projeto, montado somente leitura | obrigatório |
 | `LOGS_HOST_DIR` | Pasta de logs, montada somente leitura; cada arquivo `*.log` dela é uma fonte | `~/.pm2/logs` no `install.sh`/`run-local.sh` se existir; senão obrigatório |
@@ -178,7 +178,7 @@ O `./install.sh` grava o `.env`. Você também pode copiar `.env.example` para `
 
 ### Custo
 
-Não há tabela de preços embutida (os preços mudam). O custo de cada pedido é calculado a partir do **uso de tokens informado pela API** multiplicado pelos preços que você definiu em `LLM_INPUT_PRICE_PER_MTOK_USD` e `LLM_OUTPUT_PRICE_PER_MTOK_USD`. Os tetos por pedido e por dia dependem desses números: se estiverem errados, os tetos também estarão. Por isso o worker **recusa-se a iniciar** sem os dois preços. Reveja-os quando o provedor mudar a tabela ou você trocar de modelo.
+Não há tabela de preços embutida (os preços mudam) e o `install.sh` não os pergunta. Se você definir `LLM_INPUT_PRICE_PER_MTOK_USD` e `LLM_OUTPUT_PRICE_PER_MTOK_USD` no `.env`, o custo de cada pedido é calculado a partir do **uso de tokens informado pela API** multiplicado por eles, e os tetos por pedido e por dia passam a valer (se os preços estiverem errados, os tetos também estarão; reveja-os quando trocar de modelo). **Sem os preços, o custo vale 0 e os tetos em USD nunca disparam**; o worker avisa isso no log ao iniciar. Os limites de turnos e de tempo continuam valendo.
 
 ### Fontes de log
 
@@ -265,7 +265,7 @@ Versão completa com mais verificações: [`docs/manual-checklist.md`](docs/manu
 - **`409: Conflict: terminated by other getUpdates request`:** outra instância está usando o **mesmo token** do bot (por exemplo, o Docker do `./install.sh` ainda rodando e você iniciou o `run-local.sh`, ou o contrário). Só um processo pode fazer polling por token. Pare o outro (`docker compose down`, ou o Ctrl+C do `run-local.sh`) antes de iniciar este. Se usa dois ambientes, crie um bot por ambiente no @BotFather.
 - **`permission denied ... docker.sock`:** coloque seu usuário no grupo `docker` e entre de novo na sessão.
 - **Worker não saudável no primeiro start:** o worker roda com sistema de arquivos somente leitura. Veja `docker compose logs worker`; o worker só grava em `/data` (volume `worker-data`), `/workspaces` e `/tmp`.
-- **O worker não inicia e reclama de variável ausente:** `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` e os dois preços (`LLM_INPUT_PRICE_PER_MTOK_USD`, `LLM_OUTPUT_PRICE_PER_MTOK_USD`) são obrigatórios; sem os preços ele se recusa a subir, porque os limites de custo dependeriam de um valor inventado.
+- **O worker não inicia e reclama de variável ausente:** `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` são obrigatórios (os preços são opcionais).
 - **Erro 401/403 do provedor, ou "model not found":** provedor, chave e modelo precisam combinar (chave da OpenAI com `LLM_PROVIDER=anthropic` é recusada, e um id de modelo de um provedor não existe no outro). Corrija o `.env` e rode `docker compose up -d` (ou `./install.sh` de novo, que revalida a chave).
 - **Erro 429 do provedor:** limite de taxa ou falta de crédito na conta; o worker tenta de novo algumas vezes e depois informa o erro.
 - **O instalador diz que uma credencial foi recusada:** ele mostrou qual (com o código HTTP) e não gravou nada. Corrija e rode de novo.

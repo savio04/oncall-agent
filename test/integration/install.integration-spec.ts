@@ -244,12 +244,11 @@ describe("install.sh", () => {
   })
 
   it.each([
-    ["missing", "", "LLM_INPUT_PRICE_PER_MTOK_USD"],
     ["zero", "0", "LLM_INPUT_PRICE_PER_MTOK_USD"],
     ["not a number", "abc", "LLM_INPUT_PRICE_PER_MTOK_USD"],
     ["negative", "-1", "LLM_INPUT_PRICE_PER_MTOK_USD"],
   ])(
-    "%s price: aborts before any call and writes nothing",
+    "%s price when set: aborts before any call and writes nothing",
     (_n, price, name) => {
       const result = run({ [name]: price })
 
@@ -259,6 +258,25 @@ describe("install.sh", () => {
       expect(calls()).toBe("")
     },
   )
+
+  it("prices are optional: without them the install succeeds and writes none", () => {
+    const result = run({
+      LLM_INPUT_PRICE_PER_MTOK_USD: "",
+      LLM_OUTPUT_PRICE_PER_MTOK_USD: "",
+    })
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(readFileSync(envFile(), "utf8")).not.toMatch(/PRICE_PER_MTOK_USD=\S/)
+  })
+
+  it("openai default model suggestion is gpt-5.4-mini", () => {
+    expect(helper("V[LLM_PROVIDER]=openai; model_hint").stdout.trim()).toBe(
+      "gpt-5.4-mini",
+    )
+    expect(helper("V[LLM_PROVIDER]=anthropic; model_hint").stdout.trim()).toBe(
+      "claude-sonnet-5-5",
+    )
+  })
 
   it("missing model in non-interactive mode: aborts naming LLM_MODEL", () => {
     const result = run({ LLM_MODEL: "" })
@@ -607,8 +625,6 @@ sys.stdout.write(json.dumps({"out": buf.decode(errors="replace"), "rc": os.WEXIT
         ["Anthropic", "\r"],
         ["API key", `${llmKey}\r`],
         ["Other (type it)", "\r"],
-        ["Input price", "3\r"],
-        ["Output price", "15\r"],
         ["Path of your project", `${join(directory, "repo")}\r`],
         ["Path of the logs folder", `${join(directory, "logs")}\r`],
         ["Skip for now", "j"],

@@ -29,7 +29,7 @@ Items marked **(spends usage)** call the real LLM provider: confirm first that s
 ## 3. Triage **(spends usage)**
 - [ ] 5 real bugs from your project, asked in plain language. For each, note: right cause? (Y/N) ____ . Goal: at least 3 right.
 - [ ] `/novo`, `/cancelar` (during a long answer) and `/status` work.
-- [ ] The cost shown in `/status` is plausible for the token usage (it is computed from `LLM_*_PRICE_PER_MTOK_USD`); the worker refuses to start if a price is missing.
+- [ ] With `LLM_*_PRICE_PER_MTOK_USD` set, the cost shown in `/status` is plausible for the token usage; without them the cost is 0, the worker logs a warning and the USD budgets are off.
 - [ ] Exceeding the daily limit refuses the request with a notice (use `MAX_BUDGET_PER_DAY_USD=0.01`).
 
 ## 4. Fix -> PR -> deploy -> rollback **(spends usage)**

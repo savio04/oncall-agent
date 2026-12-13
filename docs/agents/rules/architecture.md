@@ -16,7 +16,7 @@ The bot talks to the worker over HTTP (`infra/worker/http-agent-gateway.ts` impl
 
 ## Worker: provider-based agent loop
 - Port `LlmProvider` (`domain/agent/application/gateways/llm-provider.ts`): `complete({system, messages, tools, maxOutputTokens, signal})` returns text, tool calls, token usage and stop reason. Adapters `infra/worker/providers/{openai,anthropic}-provider.ts` use plain `fetch` (no SDK); selected by `LLM_PROVIDER`.
-- `domain/agent/application/services/agent-loop.ts` orchestrates: turn cap, cost = usage x `LLM_INPUT/OUTPUT_PRICE_PER_MTOK_USD` (no built-in price table; the worker refuses to start without them), per-request budget, timeout, cancel.
+- `domain/agent/application/services/agent-loop.ts` orchestrates: turn cap, cost = usage x `LLM_INPUT/OUTPUT_PRICE_PER_MTOK_USD` (no built-in price table; optional: without them cost is 0 and the USD budgets are off, and the worker warns at startup), per-request budget, timeout, cancel.
 - Tools (`infra/worker/tools/`) follow a per-mode **allow-list**: triage `read_file`, `grep`, `glob`, `list_log_sources`, `search_logs`, `error_summary`; fix adds `edit_file`, `write_file` and `run_tests` (only with `TEST_COMMAND`). Anything else is refused and recorded in `denials`. Paths are confined (realpath) to the repo or clone; `.git` and sensitive files are refused.
 - Session histories: JSON files in `WORKER_DATA_DIR` (`/data`, volume `worker-data`). Only triage resumes.
 

@@ -11,14 +11,13 @@ const provider = requireConfig(
 )
 const apiKey = requireConfig(config.LLM_API_KEY, "LLM_API_KEY")
 const model = requireConfig(config.LLM_MODEL, "LLM_MODEL")
-const inputPerMtokUsd = requireConfig(
-  config.LLM_INPUT_PRICE_PER_MTOK_USD,
-  "LLM_INPUT_PRICE_PER_MTOK_USD",
-)
-const outputPerMtokUsd = requireConfig(
-  config.LLM_OUTPUT_PRICE_PER_MTOK_USD,
-  "LLM_OUTPUT_PRICE_PER_MTOK_USD",
-)
+// Prices are optional: without them the cost is 0 and the USD budgets never trip.
+const inputPerMtokUsd = config.LLM_INPUT_PRICE_PER_MTOK_USD ?? 0
+const outputPerMtokUsd = config.LLM_OUTPUT_PRICE_PER_MTOK_USD ?? 0
+if (!inputPerMtokUsd || !outputPerMtokUsd)
+  logger.warn(
+    "LLM_*_PRICE_PER_MTOK_USD not set: cost is not tracked and the USD budgets are off",
+  )
 
 const server = createWorkerServer({
   repoPath: requireConfig(config.REPO_PATH, "REPO_PATH"),

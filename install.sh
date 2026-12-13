@@ -5,7 +5,7 @@
 # Resumable: every validated answer is saved in .env.draft (0600) and reused by the next run; the draft is deleted
 # once .env is written. .env itself only ever appears complete.
 # For unattended use, export the variables first (TELEGRAM_BOT_TOKEN, LLM_PROVIDER, LLM_API_KEY, LLM_MODEL,
-# LLM_INPUT_PRICE_PER_MTOK_USD, LLM_OUTPUT_PRICE_PER_MTOK_USD, REPO_HOST_PATH, LOGS_HOST_DIR...).
+# REPO_HOST_PATH, LOGS_HOST_DIR; optional: LLM_INPUT/OUTPUT_PRICE_PER_MTOK_USD for the USD budgets...).
 # Run it as your own user (in the docker group), not with sudo.
 # Without Docker: ./install.sh --no-docker (or INSTALL_MODE=local) writes the same .env and skips compose;
 # then start the processes with ./scripts/run-local.sh (no isolation, see the README).
@@ -334,7 +334,7 @@ v_github() {
 }
 
 # ---------------------------------------------------------------- getters (interactive only)
-model_hint() { if [[ "${V[LLM_PROVIDER]:-}" == anthropic ]]; then echo "claude-sonnet-5-5"; else echo "gpt-4.1"; fi; }
+model_hint() { if [[ "${V[LLM_PROVIDER]:-}" == anthropic ]]; then echo "claude-sonnet-5-5"; else echo "gpt-5.4-mini"; fi; }
 
 g_telegram() { prompt "Telegram bot token (from @BotFather)" secret; V[TELEGRAM_BOT_TOKEN]="$REPLY_VAL"; }
 g_provider() {
@@ -348,8 +348,6 @@ g_model() {
   select_menu "Model" "$hint (suggested)" "Other (type it)"
   if ((MENU_INDEX == 0)); then V[LLM_MODEL]="$hint"; else prompt "LLM model id"; V[LLM_MODEL]="$REPLY_VAL"; fi
 }
-g_price_in() { prompt "Input price, USD per 1M tokens"; V[LLM_INPUT_PRICE_PER_MTOK_USD]="$REPLY_VAL"; }
-g_price_out() { prompt "Output price, USD per 1M tokens"; V[LLM_OUTPUT_PRICE_PER_MTOK_USD]="$REPLY_VAL"; }
 g_repo() { prompt "Path of your project's repository on this server"; V[REPO_HOST_PATH]="$REPLY_VAL"; }
 g_logs() {
   local -a cands=()
@@ -397,7 +395,7 @@ ask_valid() { # ask_valid KEY validator getter
 preflight() {
   local k
   if [[ -z "${V[LOGS_HOST_DIR]:-}" && -d "$HOME/.pm2/logs" ]]; then V[LOGS_HOST_DIR]="$HOME/.pm2/logs"; fi
-  for k in TELEGRAM_BOT_TOKEN LLM_PROVIDER LLM_API_KEY LLM_MODEL LLM_INPUT_PRICE_PER_MTOK_USD LLM_OUTPUT_PRICE_PER_MTOK_USD REPO_HOST_PATH LOGS_HOST_DIR; do
+  for k in TELEGRAM_BOT_TOKEN LLM_PROVIDER LLM_API_KEY LLM_MODEL REPO_HOST_PATH LOGS_HOST_DIR; do
     [[ -n "${V[$k]:-}" ]] || fail "$k is missing (set the environment variable or run in a terminal)."
   done
   if [[ -n "${V[GITHUB_REPO]:-}" && -z "${V[GITHUB_TOKEN]:-}" ]]; then
@@ -407,8 +405,9 @@ preflight() {
   v_secret TELEGRAM_BOT_TOKEN || fail "$ERR"
   v_secret LLM_API_KEY || fail "$ERR"
   v_model || fail "$ERR"
-  v_price_in || fail "$ERR"
-  v_price_out || fail "$ERR"
+  # prices are optional: without them the USD budgets stay off
+  [[ -z "${V[LLM_INPUT_PRICE_PER_MTOK_USD]:-}" ]] || v_price_in || fail "$ERR"
+  [[ -z "${V[LLM_OUTPUT_PRICE_PER_MTOK_USD]:-}" ]] || v_price_out || fail "$ERR"
   v_repo_dir || fail "$ERR"
   v_logs_dir || fail "$ERR"
   for k in LLM_BASE_URL GITHUB_BASE_BRANCH DEPLOY_WORKFLOW; do v_nolf "$k" || fail "$ERR"; done
@@ -580,13 +579,8 @@ main() {
   ask_valid LLM_PROVIDER v_provider g_provider
   ask_valid LLM_API_KEY v_llm_key g_llm_key
 
-  step "Model and prices"
+  step "Model"
   ask_valid LLM_MODEL v_model g_model
-  if [[ $INTERACTIVE == 1 && ( -z "${V[LLM_INPUT_PRICE_PER_MTOK_USD]:-}" || -z "${V[LLM_OUTPUT_PRICE_PER_MTOK_USD]:-}" ) ]]; then
-    note "Prices (USD per 1M tokens): copy them from the provider's pricing page. They drive the cost budgets."
-  fi
-  ask_valid LLM_INPUT_PRICE_PER_MTOK_USD v_price_in g_price_in
-  ask_valid LLM_OUTPUT_PRICE_PER_MTOK_USD v_price_out g_price_out
 
   step "Your project and logs"
   ask_valid REPO_HOST_PATH v_repo_dir g_repo
