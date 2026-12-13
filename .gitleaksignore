@@ -1,0 +1,4 @@
+# Fake fixtures used only by the test suite (not real secrets).
+f3d77e1ecef07999d91a1e2811df3140d0aeaa10:test/unit/infra/llm-providers.spec.ts:generic-api-key:18
+f282925555082df2375ec6ff800d3bfefb0ea78c:test/integration/install.integration-spec.ts:telegram-bot-api-token:22
+f282925555082df2375ec6ff800d3bfefb0ea78c:test/unit/domain/logs/mask.spec.ts:jwt:9
