@@ -30,7 +30,7 @@
     ]
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@octokit/rest": "^22.0.1",
     "grammy": "^1.48.0",
     "pino": "^10.4.0",
